@@ -1,0 +1,4 @@
+interface:
+  display_name: "Again"
+  short_description: "从多语种资料库抽十个新题，读原作、看影像、对照证据、研究行业或继续系列"
+  default_prompt: "用 $again 抽十个没给我看过的题目，遇到自媒体就当场核实后再抽，让我选。"

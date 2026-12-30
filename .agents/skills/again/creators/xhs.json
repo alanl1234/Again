@@ -1,0 +1,50 @@
+[
+  {
+    "platform": "小红书",
+    "profile": "https://fe.xiaohongshu.com/ditto/vincent/7a66a07fbc9348f082d0f801e59bfa4e",
+    "hint": "第三届身边写作大赛",
+    "category": "文学与戏剧",
+    "route": "collection",
+    "via": "https://fe.xiaohongshu.com/ditto/vincent/7a66a07fbc9348f082d0f801e59bfa4e",
+    "langHint": "zh"
+  },
+  {
+    "platform": "小红书",
+    "profile": "https://fe.xiaohongshu.com/ditto/vincent/7ed5254967744347a722ac4751cabcd4",
+    "hint": "小红书人生户外影像",
+    "category": "视觉艺术",
+    "route": "collection",
+    "via": "https://fe.xiaohongshu.com/ditto/vincent/7ed5254967744347a722ac4751cabcd4",
+    "langHint": "zh"
+  },
+  {
+    "platform": "小红书",
+    "profile": "https://www.xiaohongshu.com/user/profile/61c2b65a00000000100063cb",
+    "hint": "李清禾",
+    "category": "城市与地理",
+    "route": "author",
+    "account": "61c2b65a00000000100063cb",
+    "via": "https://fe.xiaohongshu.com/ditto/vincent/7a66a07fbc9348f082d0f801e59bfa4e",
+    "langHint": "zh"
+  },
+  {
+    "platform": "小红书",
+    "profile": "https://www.xiaohongshu.com/user/profile/5ea5bc2f00000000010046c7",
+    "hint": "刘陌",
+    "category": "文学与戏剧",
+    "route": "author",
+    "account": "5ea5bc2f00000000010046c7",
+    "via": "https://fe.xiaohongshu.com/ditto/vincent/7a66a07fbc9348f082d0f801e59bfa4e",
+    "langHint": "zh"
+  },
+  {
+    "platform": "小红书",
+    "profile": "https://www.xiaohongshu.com/user/profile/68d78ac6000000002101ed6a",
+    "hint": "泥盆纪的鱼鱼鱼",
+    "category": "文学与戏剧",
+    "route": "author",
+    "account": "68d78ac6000000002101ed6a",
+    "via": "https://fe.xiaohongshu.com/ditto/vincent/7a66a07fbc9348f082d0f801e59bfa4e",
+    "langHint": "zh"
+  }
+]
