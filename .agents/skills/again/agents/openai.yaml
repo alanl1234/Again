@@ -1,4 +1,4 @@
 interface:
   display_name: "Again"
   short_description: "主动带学语言、音乐、审美与跨领域知识，也可以随机十题或继续系列"
-  default_prompt: "用 $again 带我学点东西。看看上次停在哪里，挑一处值得讲的细节直接开始。"
+  default_prompt: "用 $again 自己选一件值得了解的事，查好材料，在这一讲里把来龙去脉、关键细节与结论讲透。"

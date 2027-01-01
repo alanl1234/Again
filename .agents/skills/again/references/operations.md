@@ -6,7 +6,9 @@
 
 ## 从一句话接上
 
-- `guide` 默认给一个可直接开始的动作。显式续讲、委托选择、全新方向分别用 `guide continue`、`guide pick`、`guide fresh`。专门练习可用 `guide language 目标语`、`guide music`、`guide taste` 和 `guide knowledge`。已指明对象时直接处理该对象。切勿把建议当成已讲、同意或核实。记忆字段 practice 与接续方法见[带学约定](guide.md)。
+- 首选 `lead`。它在原有 `guide` 的基础上还原讲题、疑点、资料和上次的论证。MCP 用 again_lead。仅需旧命令时，用 again_read 的 command 和字符串数组 args。更新订阅、锁定抽题、读取渠道和生成页面用 again_run。写入用 again_record 的 events 数组。
+- 将 `{reading,cardId}` 通过标准输入传给 `review`，或调用 again_review。cardId 仅选题时传历史整数编号。读 argument 内各段和原件，修好 gaps 并逐项查 checks。然后将 lead 返回的 record 和 reading 放在同一个动作，交给 write。新讲的 `teach` 合并历史选题、校验和保存，题名、摘要和来源从文稿中取，可传 topic、summary 覆盖。带剧透的答案须另写无剧透摘要。抽到自媒体时仍要提供核验依据和 boundary。讲完用 page 生成阅读页。未讲完时记 finished 为 false 和准确的 next。只有明确要求随机才先抽十题。
+- 讲过具体技巧时，session、teach 或 followup 可附 practice。mode 为 language、music、taste 或 knowledge，focus 记录细节，demo 记录已做的示范，variation 记录变式，source 必须属于本讲来源。语言另写 target。response 仅记录实际尝试中的具体差异，不推断情绪或掌握程度。用完传 null。纯自拟练习用独立动作 rehearse，同级传上述字段，省略 source，不用于知识断言。按 mode 和目标语各留一个接续点，共至多十二个。该方向传 clear 为 true 即清除。练习不计入系列或正式讲次。
 
 - `brief` 恢复当前十题、待处理批次、已选项、以后看、系列进度、停留处与反馈。只呈现和用户此刻有关的信息。命令不加参数能查完整历史，默认省略长文。旧题和旧讲可用 `recall 关键词` 查，也能从 `load()` 筛选。
 - 要求续读时优先看上下文中的具体对象，再查未完成记录和 `progress`。多个方向确实难分时，只问一句消除歧义。当天时间少就缩小切口，保留关键材料，记录尚未讲到哪一段。不做学习任务清单。
@@ -14,6 +16,8 @@
 - 直接点题可跳过抽签。用户要的是当前事实就查实时资料。追问不强求生成整篇新讲义。
 
 ## 抽签与展示
+
+选中的讲稿在 focus.question 保留备课返回的 subject.question。若表述经过改写，用 focus.originalQuestion 保留原问题，正文写法自由。正式论证须回到先前核验的具体材料。换用新版本、纠错或找到更直接的一手证据时，focus.sourceChange 说明原材料的局限和新证据的出处，同时在正文里解释改动。选题、库内带学及系列不能仅凭摘要登记完成。旧稿照常可读。
 
 1. 进入会用到订阅的随机学习会话先执行一次 `start`。只抽自媒体、影视或长期题不更新无关订阅。它按本地日期独立验收固定源，库已是当天则不联网。不得按用户口味更换数据源。只想离线时用 `freshness`。用 `stats` 查范围，`groups "音乐"` 查具体分支。已有 pending 先恢复，`current` 读取已展示编号，`audit` 查看批次与作废记录。
 2. 一般用 `draw`。全库逐条同概率用 `draw uniform`，分领域用 `draw spread`，长期文艺题用 `draw art`，产业和技术用 `draw industry`，理工与生活科学用 `draw science`，近 30 天用 `draw recent`。其他时间范围用 `mode: "recent"` 和整数 `days`（1 至 365，含本地今天）。限定领域或分支用 `fields`、`groups` 数组，临时避开用 `skip` 关键词数组。现有材料不足按实说明，严格范围未经同意不能放宽。处理 `audit.notices` 的日期警示，不宣称实时。明确指定 days 后只保留该时段内的订阅，可与领域、行业、科学或文艺模式同时使用。影视作品缺少准确发行日，不按订阅日期筛影片。指定 creator 时 days 按投稿发表日和内容适用期筛选。
