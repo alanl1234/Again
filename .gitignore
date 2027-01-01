@@ -3,6 +3,10 @@
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/again.mjs
+!/mcp.mjs
+!/CLAUDE.md
+!/GEMINI.md
 !/AGENTS.md
 !/内容来源与开源项目调研.md
 !/.agents/

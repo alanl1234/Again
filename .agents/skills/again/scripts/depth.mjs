@@ -4,6 +4,7 @@ const meaningful=(s,n=6)=>clean(s).length>=n&&new Set(clean(s)).size>=4;
 const roles=['material','explanation','limit'];
 function passage(b,role){
  if(b.text)return b.text;
+ if(b.type==='practice')return role==='material'?b.cue+' '+b.pair.map(x=>x.material).join(' '):role==='explanation'?b.finding:undefined;
  if(b.type==='contrast')return role==='limit'?b.limit:role==='explanation'?b.finding:b.sides.map(s=>s.observation).join(' ');
  if(b.type==='process')return b.stages.map(x=>role==='limit'?x.constraint:role==='explanation'?x.mechanism:x.effect).join(' ');
  if(role==='material')return b.cue||b.caption;

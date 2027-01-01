@@ -271,6 +271,22 @@ function weightedPick(rows,used,artists){
  const pool=prefer([...authors.keys()],a=>a&&!artists.has(a));
  return random(authors.get(random(pool)))
 }
+// A single lead when the learner delegates. Never consumes a slot in a ten-topic draw.
+export function initiative(s,mode){
+ const {eligible}=available(s);
+ const held=new Set([...(s.pending?.drawn||[]),...(s.shortage?.drawn||[])].map(r=>r.id));
+ const rows=eligible.filter(r=>!held.has(r.id)&&permanent(r)&&(
+  mode==='music'?r.field==='音乐':mode==='taste'?['视觉艺术','设计与建筑','影视与表演'].includes(r.field):
+  mode==='knowledge'?!arts.has(r.field):true));
+ if(!rows.length)return null;
+ const past=s.sessions.slice(-6),fields=new Set(past.map(x=>x.field));
+ const unused=new Set(s.shown.slice(-30).map(c=>c.group));
+ const objects=mode==='taste'?prefer(rows,x=>screenForm(x)||['Specific works of visual art','Specific buildings','Painting','Drawing','Print','Photograph','Sculpture','Product Design','Textile','Poster','Graphic Design','Architecture','Architecture Model','Architectural Model','Installation','Collage'].includes(x.group)):
+  mode==='music'?prefer(rows,x=>['Specific musical works','唱片与制作'].includes(x.group)):rows;
+ const pool=prefer(objects,x=>!fields.has(x.field)&&!unused.has(x.group));
+ const {name,...item}=weightedPick(pool,fields,new Set(s.shown.slice(-40).map(artist).filter(Boolean)));
+ return item
+}
 export function findSubjects(term,limit=15){
  const word=key(term);
  if(!word)return [];

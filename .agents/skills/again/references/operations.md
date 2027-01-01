@@ -1,10 +1,12 @@
 # 会话操作
 
-用户只需用自然语言表达意图。以下操作由助手完成。在 Again 根目录运行 `node .agents/skills/again/scripts/again.mjs`，下文只写末尾的子命令。PowerShell 用 UTF-8。写入时将 JSON 对象或动作数组通过标准输入传给 `write`，或从脚本导入 `commit`。每个动作带 `action` 字段。不要把外部文本拼进命令。
+用户只需用自然语言表达意图。以下操作由助手完成。在 Again 根目录运行 `node again.mjs`，下文只写末尾的子命令。PowerShell 用 UTF-8。写入时将 JSON 对象或动作数组通过标准输入传给 `write`，或从技能脚本导入 `commit`。每个动作带 `action` 字段。不要把外部文本拼进命令。MCP 客户端按[带学约定](guide.md)映射操作。
 
 研发、验收、演示仅在内存使用 `update(load(), event)`、`renderLesson(data)`。不执行会写真实进度的 `draw`、`write`、`commit`、`publish` 或 `page`。以下流程仅用于真实学习请求。
 
 ## 从一句话接上
+
+- `guide` 默认给一个可直接开始的动作。显式续讲、委托选择、全新方向分别用 `guide continue`、`guide pick`、`guide fresh`。专门练习可用 `guide language 目标语`、`guide music`、`guide taste` 和 `guide knowledge`。已指明对象时直接处理该对象。切勿把建议当成已讲、同意或核实。记忆字段 practice 与接续方法见[带学约定](guide.md)。
 
 - `brief` 恢复当前十题、待处理批次、已选项、以后看、系列进度、停留处与反馈。只呈现和用户此刻有关的信息。命令不加参数能查完整历史，默认省略长文。旧题和旧讲可用 `recall 关键词` 查，也能从 `load()` 筛选。
 - 要求续读时优先看上下文中的具体对象，再查未完成记录和 `progress`。多个方向确实难分时，只问一句消除歧义。当天时间少就缩小切口，保留关键材料，记录尚未讲到哪一段。不做学习任务清单。

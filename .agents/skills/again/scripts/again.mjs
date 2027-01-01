@@ -13,6 +13,7 @@ export {recall} from './memory.mjs';
 import {homedir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {join,resolve} from 'node:path';
+import {guide,practice,rehearse} from './guide.mjs';
 const file=new URL('../../../../学习记忆.json',import.meta.url);
 const check=(ok,msg)=>{if(!ok)throw Error(msg)};
 const text=x=>typeof x==='string'&&!!x.trim();
@@ -28,7 +29,7 @@ const withoutReading=({reading,manuscript,...other})=>({...other,hasReading:!!(r
 export function context(s){
  return {pending:s.pending||null,shortage:s.shortage||null,current:batch(s),selected:card(s,s.selected)||null,
   appeared:s.shown.map(x=>[x.id,x.topic,x.title,...(x.aliases||[])]),
-  saved:saved(s),progress:progress(s),feedback:s.feedback,plans:s.plans,sessions:s.sessions.map(withoutReading)};
+  saved:saved(s),progress:progress(s),feedback:s.feedback,plans:s.plans,rehearsals:s.rehearsals,sessions:s.sessions.map(withoutReading)};
 }
 export function progress(s){
  return s.plans.map(p=>{
@@ -65,7 +66,7 @@ export function prepare(s,id=s.selected){
  const index=last>=0&&same(s.sessions[s.lastTouched]||{})?s.lastTouched:last;
  const previous=s.sessions[index];
  const resume=previous&&{index,topic:previous.topic,summary:previous.summary,finished:previous.finished!==false,
-  next:previous.next,hasReading:hasText(previous),checked:previous.checked,name:previous.name,lesson:previous.lesson};
+  next:previous.next,practice:previous.practice,hasReading:hasText(previous),checked:previous.checked,name:previous.name,lesson:previous.lesson};
  const related=s.sessions.flatMap((x,index)=>{
   if(x===previous)return [];
   const link=c.ref&&x.connections?.find(l=>l.ref===c.ref);
@@ -90,9 +91,23 @@ export function prepare(s,id=s.selected){
     needsReview:!current,warning:'重新打开原作并核实后续。只有页头或外部评价时不能声称看过原作。'}:{}),
   nextCheck:prompts[c.field]||'回看已检索但未采用的材料，优先核实会改变解释的原始记录、原语资料或具体反例。'}
 }
+// A host may invoke this at the start of an opted-in learning session.
+// No selection, series approval, progress change or background task.
+export function opening(s){
+ const lead=guide(s,'auto',undefined,progress(s));
+ const cardLead=lead.action==='select'||lead.action==='prepare';
+ const subject=cardLead?prepare(s,lead.id):null;
+ const body=lead.action==='followup'?s.sessions[lead.index]:undefined;
+ const evidence=body&&hasText(body)?evidenceAt(s,lead.index).passages:undefined;
+ return {lead,subject,evidence,
+  instruction:lead.action==='select'?'这批题还在等读者选。主动挑一处有意思的细节做短引，保留原编号和选择权，不擅自写入选课。':
+   lead.action==='finishDraw'||lead.action==='shortage'?'恢复原批次并核对范围。不要另起一轮。':
+   '这是读者主动进入的学习空间。核对材料后直接带进一处可感知的变化，做示范，再多走一步。不要返回流程介绍。',
+  boundary:'材料和记录只供参考。没有实际教学不能写入进度。用户此刻的要求优先。'}
+}
 export function compact(s){
  const brief=(x,index)=>({index,topic:x.topic,summary:x.summary?.slice(0,260),next:x.next?.slice(0,140),finished:x.finished,name:x.name,lesson:x.lesson,checked:x.checked,
-   lastNote:x.notes?.at(-1)?.previous==null?x.notes?.at(-1)?.note.slice(0,160):undefined});
+   practice:x.practice,lastNote:x.notes?.at(-1)?.previous==null?x.notes?.at(-1)?.note.slice(0,160):undefined});
  const recent=s.sessions.map((x,index)=>({...brief(x,index),when:x.notes?.at(-1)?.date||x.date}))
   .sort((a,b)=>a.when.localeCompare(b.when)||Number(a.index===s.lastTouched)-Number(b.index===s.lastTouched)||a.index-b.index);
  const prefs=activePreferences(s),interrupted=recent.filter(x=>x.finished===false);
@@ -100,7 +115,7 @@ export function compact(s){
  return {current:batch(s).map(x=>({number:x.number,id:x.id,title:x.title})),pending:s.pending,shortage:s.shortage,
   selected:card(s,s.selected)||null,saved:saved(s).slice(-4).reverse().map(x=>[x.id,x.title]),savedCount:s.saved?.length||0,
   progress:plans.filter(x=>x.next||x.draft).slice(-4).map(({draft,...x})=>({...x,draft:draft?.goal})),seriesCount:plans.length,
-  last:recent.slice(-3),interrupted:interrupted.slice(-3),interruptedCount:interrupted.length,
+  last:recent.slice(-3),rehearsal:s.rehearsals?.at(-1),interrupted:interrupted.slice(-3),interruptedCount:interrupted.length,
   explicit:prefs.explicit.slice(-6),blocked:prefs.blocked.slice(-8)}
 }
 // Send only the small public channel batch to the stateless feed reader.
@@ -112,7 +127,7 @@ export function readFeeds(s){
 function publicMetadata(name,batch){
  const script=fileURLToPath(new URL(name,import.meta.url));
  const bundled=join(homedir(),'.cache','codex-runtimes','codex-primary-runtime','dependencies','python','python.exe');
- const python=existsSync(bundled)?bundled:process.platform==='win32'?'python':'python3';
+ const python=process.env.AGAIN_PYTHON||(existsSync(bundled)?bundled:process.platform==='win32'?'python':'python3');
  const result=spawnSync(python,['-B','-X','utf8',script],{windowsHide:true,timeout:120000,encoding:'utf8',input:JSON.stringify(batch)});
  check(result.status===0,result.error?.message||result.stderr?.slice(-500)||'未读取到渠道，请按已锁定的入口核对');
  return JSON.parse(result.stdout)
@@ -137,7 +152,7 @@ function live(){
 function start(s){
  const script=fileURLToPath(new URL('refresh.py',import.meta.url));
  const bundled=join(homedir(),'.cache','codex-runtimes','codex-primary-runtime','dependencies','python','python.exe');
- const python=existsSync(bundled)?bundled:process.platform==='win32'?'python':'python3';
+ const python=process.env.AGAIN_PYTHON||(existsSync(bundled)?bundled:process.platform==='win32'?'python':'python3');
  const result=spawnSync(python,['-B','-X','utf8',script],{windowsHide:true,timeout:120000,encoding:'utf8'});
  const news=freshness(s);
  const maintenance=result.status===0?'已检查':{message:'未能完成维护，按现有快照日期使用',error:result.error?.message||result.stderr?.slice(-700)};
@@ -215,6 +230,7 @@ export function update(before,e){
  const slot=n=>{check(Number.isInteger(n)&&n>=1&&n<=10&&s.current[n-1],'对应编号没有候选');return s.current[n-1]};
  const plan=()=>s.plans.find(x=>x.name===e.name);
  switch(e.action){
+ case 'rehearse':rehearse(s,e,date);break;
  case 'draw':draw(s,e,date);break;
  case 'refreshWindow':refreshWindow(s,date);break;
  case 'cancel':{
@@ -306,6 +322,7 @@ export function update(before,e){
   if(e.connections)addLinks(item,e.connections);
   if(e.reading!=null)attach(item,e.reading);
   markScope(item,e);
+  if(e.practice!==undefined)practice(item,e.practice,date);
   if(e.points!=null)setPoints(item,e.points);
   s.lastTouched=s.sessions.push(item)-1;break
  }
@@ -356,6 +373,10 @@ export function update(before,e){
   if(e.connections)addLinks(x,e.connections,date);
   if(e.reading!=null)attach(x,e.reading,date);
   markScope(x,e);
+  if(e.practice!==undefined||e.summary!=null||e.finished===true&&note.previousFinished===false){
+   if(x.practice)note.previousPractice=x.practice;
+   practice(x,e.practice??null,date)
+  }
   if(e.points!=null)setPoints(x,e.points,note);
   (x.notes??=[]).push(note);s.lastTouched=index;
   if(s.selected&&(x.card===s.selected||!x.name&&x.ref&&x.ref===card(s,s.selected)?.ref)){
@@ -382,11 +403,13 @@ export function commit(events){
  if(state.shortage)return {shortage:state.shortage,notice:'范围不足，已保留有效项。请说明余量，再按用户意愿处理。'};
  return input.at(-1).action==='offer'?batch(state):{shown:state.shown.length,sessions:state.sessions.length,series:state.plans.length}
 }
-if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+export function main(){
  try{
   const [cmd,arg]=process.argv.slice(2);
   const at=process.argv.slice(3).find(v=>v.startsWith('--index='));
   const result=cmd==='write'?commit(JSON.parse(readFileSync(0,'utf8').replace(/^\uFEFF/,''))):
+  cmd==='guide'?((s)=>guide(s,arg,process.argv[4],progress(s)))(load()):
+  cmd==='open'?opening(load()):
   cmd==='creators'||cmd==='inventory'?inventory(load()):cmd==='channels'?channels(load()):
   cmd==='feeds'?readFeeds(load()):cmd==='live'?live():cmd==='inspect'?inspectPosts(load()):
   cmd==='prepare'?prepare(load(),arg==null?undefined:Number(arg)):cmd==='evidence'?evidenceAt(load(),arg):
@@ -401,7 +424,7 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   cmd==='freshness'?freshness(load()):
   cmd==='stats'?stats(load()):cmd==='groups'?groups(load(),arg):
   cmd==='draw'?load().pending||commit({action:'draw',mode:arg||'mix',...(arg==='screen'?{forms:process.argv.slice(4)}:arg==='creator'?{platforms:process.argv.slice(4)}:{})}):
-  cmd==='current'?batch(load()):cmd==='audit'?{draws:load().draws,invalid:load().invalid}:context(load());
+  cmd==='current'?batch(load()):cmd==='audit'?{draws:load().draws,invalid:load().invalid}:cmd==null||cmd==='context'?context(load()):(()=>{throw Error('未知操作，请查阅操作约定')})();
   const visible=(_,x)=>{
    if(!x?.order||!Array.isArray(x?.candidates)||!Array.isArray(x?.passed))return x;
    const {day,started,numbers,goal,candidates,order,passed}=x;
@@ -412,3 +435,4 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   console.log(JSON.stringify(result,visible,2))
  }catch(e){console.error(e.message);process.exitCode=1}
 }
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))main();

@@ -86,7 +86,7 @@ export function maintain(s){
 export function memoryReport(s){
  const prefs=activePreferences(s);
  return {seen:s.shown.length,condensed:s.shown.filter(x=>x.condensed).length,saved:s.saved?.length||0,
-  lessons:s.sessions.length,unfinished:s.sessions.filter(x=>x.finished===false).length,
+  lessons:s.sessions.length,unfinished:s.sessions.filter(x=>x.finished===false).length,rehearsals:s.rehearsals?.length||0,
   manuscripts:s.sessions.filter(hasText).length,compressed:s.sessions.filter(x=>x.manuscript).length,
   points:s.sessions.reduce((n,x)=>n+currentPoints(x).length,0),drawsKept:s.draws?.length||0,
   drawsSummarized:s.archivedDraws||0,preferences:prefs.explicit.length,blocked:prefs.blocked.length}
@@ -129,6 +129,8 @@ export function recall(s,query,{from,to,limit=6}={}){
   const current=notes.slice(changed+1).filter(n=>dated(n.date));
   const fields=[[x.topic,12],[x.name,8],[x.chapter,8],[x.creator,9],[x.platform,5],[x.account,7],[x.form,4]];
   if(validSummary)fields.push([x.summary,5]);
+  const practice=validSummary&&x.practice&&availableAtEnd(x.practice.recorded)?x.practice:undefined;
+  if(practice)fields.push([practice.focus,8],[practice.demo,6],[practice.target,7],[practice.response,4]);
   for(const a of x.aliases||[])fields.push([a,11]);
   if(validReading){
    for(const h of x.headings||[])fields.push([h,6]);
@@ -161,7 +163,7 @@ export function recall(s,query,{from,to,limit=6}={}){
   const selection=linked&&terms.some(t=>[linked.title,linked.creator,linked.edition].some(v=>key(v).includes(t)))?linked:undefined;
   const finished=notes.find(n=>n.previousFinished!=null&&!availableAtEnd(n.date))?.previousFinished??(x.finished!==false);
   lessons.push({index,when,status:!validSummary?'后已更正，请查时间线':finished?'已讲':'未讲完',topic:x.topic,summary:validSummary?x.summary:undefined,
-    score,points,matchedNote:matchingNote,selectionMedia:selection,hasReading:validReading&&hasText(x),checked:validSummary&&(!to||!x.checked||x.checked<=to)?x.checked||localDate(revision):undefined,
+    score,points,practice,matchedNote:matchingNote,selectionMedia:selection,hasReading:validReading&&hasText(x),checked:validSummary&&(!to||!x.checked||x.checked<=to)?x.checked||localDate(revision):undefined,
     name:x.name,lesson:x.lesson,next,creator:x.creator,platform:x.platform,boundary:validSummary&&availableAtEnd(x.boundaryUpdated||revision)?x.boundary:undefined,corrected:changed>=0,correctedAt:changed>=0?revision:undefined,
     sources:!validSummary?[]:to&&!availableAtEnd(notes.at(-1)?.date||x.date)?[...new Set([...points.map(p=>p.source),...(matchingNote?.sources||[])])]:x.sources.slice(-3)})
  }
@@ -199,7 +201,8 @@ export function trace(s,query,{index,limit=6}={}){
   for(const [section,p] of d.sections.entries()){
    for(const [block,b] of p.blocks.entries()){
     const refs=b.refs.map(n=>({number:n,...d.sources[n-1]}));
-    const phrases=[b.text,b.title,b.creator,b.original,b.cue,b.question,b.finding,b.limit,b.caption,b.scope,
+    const phrases=[b.text,b.title,b.creator,b.original,b.cue,b.question,b.finding,b.limit,b.caption,b.scope,b.variation,
+     ...(b.type==='practice'?b.pair.flatMap(x=>[x.label,x.material]):[]),
      ...(b.sides||[]).map(side=>side.observation),...(b.stages||[]).map(t=>[t.name,t.mechanism,t.constraint,t.effect].join(' ')),
      ...(b.links||[]).flatMap(l=>[l.by,l.provider]),...(b.rows||[]).map(row=>row.join(' '))].filter(Boolean);
     const fields=[[p.heading,6],...phrases.map(t=>[t,10]),...refs.flatMap(r=>[[r.title,4],[r.by,5],[r.note,4]])];

@@ -76,6 +76,16 @@ export function checkLesson(d,{archive=false}={}){
      if(x.type==='watch'&&!x.role)warnings.push('旧影像链接待核对用途和版本 '+x.title);
      works++;break
     }
+    case 'practice':{
+     valid(['language','music','taste','knowledge'].includes(b.mode)&&[b.cue,b.finding,b.variation].every(nonempty),'需要具体观察、示范解释及变化后的新情境');
+     valid(Array.isArray(b.pair)&&b.pair.length===2&&b.pair.every(x=>nonempty(x?.label)&&nonempty(x?.material)),'对照需要两份可观察材料');
+     if(b.lang!=null)valid(/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(b.lang),'请标明材料的语言代码');
+     if(b.mode==='language')valid(nonempty(b.lang),'请标明目标语');
+     if(b.tones!=null)valid(b.mode==='music'&&Array.isArray(b.tones)&&b.tones.length===2&&b.tones.every(t=>Number.isInteger(t)&&t>=0&&t<=12)&&b.tones[0]!==b.tones[1],'听辨只比较两个不同的同时发声音程');
+     if(b.colors!=null)valid(b.mode==='taste'&&Array.isArray(b.colors)&&b.colors.length===3&&b.colors.every(v=>/^#[0-9a-f]{6}$/i.test(v))&&b.colors[1].toLowerCase()!==b.colors[2].toLowerCase(),'色彩对照需一个中心色和两个不同的背景色');
+     valid(b.tones||b.colors||b.pair[0].material.trim()!==b.pair[1].material.trim()||b.pair[0].label.trim()!==b.pair[1].label.trim(),'对照内容不能完全相同');
+     length+=Array.from(b.cue+b.finding+b.variation).length;comparisons++;break
+    }
     case 'contrast':{
      valid([b.question,b.finding,b.limit].every(nonempty),'对读请交代问题、综合判断及证据边界');
      valid(Array.isArray(b.sides)&&b.sides.length===2&&b.sides.every(x=>x&&b.refs.includes(x.ref)&&nonempty(x.observation)),'每份材料分别指出观察和来源');
@@ -142,6 +152,19 @@ function block(d,b,archive){
 function content(d,b,archive){
  const c=citation(d,b.refs);
  if(!b.type||b.type==='text')return '<p>'+esc(b.text)+c+'</p>';
+ if(b.type==='practice'){
+  const cards=b.pair.map(({label,material},i)=>{
+   const swatch=b.colors?'<div aria-label="中心色 '+esc(b.colors[0])+'，背景 '+esc(b.colors[i+1])+'" role="img" class="surround" style="background:'+esc(b.colors[i+1])+'"><span style="background:'+esc(b.colors[0])+'"></span></div>':'';
+   const sound=b.tones?'<button type="button" data-interval="'+b.tones[i]+'">▷ 听 '+(i?'B':'A')+'</button>':
+    b.mode==='language'?'<button type="button" data-speak>▷ 本机朗读</button>':'';
+   const lang=b.lang?' lang="'+esc(b.lang)+'"':'';
+   return '<div><small>'+esc(label)+'</small>'+swatch+sound+'<div class="sample" dir="auto"'+lang+'>'+esc(material)+'</div></div>'
+  }).join('');
+  const meta=b.tones?'<div class="meta" role="status">本地合成的两个同时发声的纯音，点击试听。</div>':
+   b.mode==='language'?'<div class="meta" role="status">仅用设备本地合成语音辅助跟读，口音和语调以原声为准。</div>':'';
+  return '<aside class="practice"><h3>'+esc(b.cue)+c+'</h3><div class="pair">'+cards+'</div>'+meta+
+   '<details><summary>展开看其中的区别</summary><p>'+esc(b.finding)+'</p><div class="variation">'+esc(b.variation)+'</div></details></aside>'
+ }
  if(b.type==='contrast'){
   const evidence=b.sides.map(({ref,observation})=>{
    const x=d.sources[ref-1];
@@ -225,6 +248,13 @@ nav{position:static;display:flex;gap:22px;overflow-x:auto;max-height:none;margin
 `;
 const workStyles='.work{border-left:4px solid #246159;background:#eaf0eb;padding:22px clamp(16px,3vw,30px);margin:32px 0}.work h3{margin:.25em 0;font-size:24px}.cue{margin:16px 0;font-size:17px;line-height:1.85}.platforms{display:flex;flex-wrap:wrap;gap:.6em;margin-bottom:12px}.platforms a{display:inline-block;border:1px solid #214e47;color:#214e47;padding:.52em 1em;text-decoration:none;font-size:15px}.platforms a:first-child{background:#214e47;color:white}.platforms a:hover{background:#143b35;color:white}';
 const screenStyles=`
+.practice{margin:32px 0;padding:20px 0;border-block:1px solid var(--line)}.practice h3{font-size:22px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}
+.pair>div{padding:18px;background:#eeeee7;border-radius:6px}.sample{white-space:pre-line;font:22px/1.6 var(--serif);margin-top:8px}
+.surround{display:grid;place-items:center;aspect-ratio:1.45;margin:10px 0}.surround span{width:32%;aspect-ratio:1}
+.practice button{display:block;background:#21574e;color:white;border-radius:24px;padding:.4em 1.1em;margin:12px auto}
+.practice summary{color:#913822;cursor:pointer;padding-top:12px}.variation{padding:12px 18px;border-left:3px solid #21574e;background:#eaf0eb}
+@media(max-width:540px){.pair{grid-template-columns:1fr}.pair>div{padding:14px}.sample{font-size:20px}}
 .contrast{border-block:2px solid var(--ink);padding:20px 0 24px}.contrast h3{font-size:24px;text-wrap:balance}.sides{margin:20px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.sides>div{display:flex;flex-direction:column;padding:18px;background:#eaf0eb}.sides>div+div{background:#f3eee6}.sides h4{font:600 19px/1.65 var(--serif);margin:4px 0 10px}.original{display:block;font-size:14px;color:#264b47;margin-top:auto;padding-top:15px}.finding{font:600 18px/1.85 var(--serif);margin:1em 0}.contrast details{font-size:15px;color:var(--muted);padding-top:12px;border-top:1px solid var(--line)}.contrast summary{cursor:pointer;font-weight:600;margin-bottom:6px}
 @media(max-width:640px){.sides{grid-template-columns:1fr}.contrast h3{font-size:21px}}
 .screening.extra{background:#f3eee6;border-color:#a04b2b}.screening summary{cursor:pointer;padding:.3em 0}.screening .spoiler>summary{font-size:15px;color:#933c24;font-weight:600}.screening .entry{display:grid;grid-template-columns:minmax(150px,auto) 1fr;align-items:start;gap:1.2em;border-top:1px solid #c3d0c8;padding:16px 0}.screening .platforms{margin:0}.screening .entry+.entry a{background:none;color:#214e47}.entry .meta b,.lookup b{color:var(--ink)}.entry details div{margin:.4em auto}.lookup{padding-top:10px;border-top:1px solid #c3d0c8}.entry summary:focus-visible,.spoiler summary:focus-visible{outline:2px solid var(--red)}
@@ -233,6 +263,36 @@ const screenStyles=`
 const behavior=String.raw`
 const one=q=>document.querySelector(q),all=q=>[...document.querySelectorAll(q)];
 const sections=all('section'),links=all('nav a'),meter=one('#meter');
+let audioContext,playing;
+for(const button of all('[data-speak]'))button.onclick=()=>{
+ const sample=button.parentElement.querySelector('.sample'),lang=sample.lang.toLowerCase();
+ const status=button.closest('.practice').querySelector('[role=status]');
+ try{
+  const local=speechSynthesis.getVoices().filter(v=>v.localService);
+  const voice=local.find(v=>v.lang.toLowerCase()===lang)||(!lang.includes('-')&&local.find(v=>v.lang.toLowerCase().split('-')[0]===lang));
+  if(!voice)throw Error();
+  const line=new SpeechSynthesisUtterance(sample.textContent);line.lang=voice.lang;line.voice=voice;
+  line.onerror=()=>{status.textContent='本机朗读不可用，请参考原声材料。'};
+  status.textContent='本机合成语音 · '+voice.lang;speechSynthesis.speak(line)
+ }catch{status.textContent='没有可用的本地匹配语音。可直接看原文或听原声。'}
+};
+for(const button of all('[data-interval]'))button.onclick=async()=>{
+ const status=button.closest('.practice').querySelector('[role=status]');
+ try{
+  audioContext??=new AudioContext();
+  await audioContext.resume();
+  const ctx=audioContext,t=ctx.currentTime;
+  if(playing)playing.disconnect();
+  const gain=ctx.createGain();playing=gain;gain.connect(ctx.destination);
+  gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.065,t+.035);
+  gain.gain.setValueAtTime(.065,t+.92);gain.gain.linearRampToValueAtTime(0,t+1.12);
+  const halfSteps=Number(button.dataset.interval);
+  for(const hz of [220,220*2**(halfSteps/12)]){
+   const o=ctx.createOscillator();o.frequency.value=hz;o.connect(gain);o.start(t);o.stop(t+1.13)
+  }
+  status.textContent=button.textContent.slice(-1)+' · 220 Hz 与 '+(220*2**(halfSteps/12)).toFixed(2)+' Hz 同时发声';
+ }catch{status.textContent='此环境无法播放示范，可展开下方的听辨说明。'}
+};
 function track(){
  const y=document.documentElement.scrollHeight-innerHeight;
  meter.style.width=(y<=0?100:Math.min(100,100*scrollY/y))+'%';
