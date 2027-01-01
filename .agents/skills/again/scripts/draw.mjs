@@ -1,4 +1,4 @@
-import {readdirSync,readFileSync} from 'node:fs';
+import {existsSync,readFileSync,readdirSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {createHash,randomInt} from 'node:crypto';
 import {newWork,safeReference,pairedSources,evidenceKey} from './media.mjs';
@@ -50,15 +50,15 @@ export function coverage(s){
 }
 const hash=s=>createHash('sha256').update(s).digest('hex').slice(0,16);
 const random=a=>a[randomInt(a.length)];
-let cache,newsCache;
-export function library(onlyNews=false){
- if(onlyNews&&newsCache)return newsCache;
- if(!onlyNews&&cache)return cache;
+// Optional recent editions are independent of the permanent study catalogue.
+let newsCache;
+function news(){
+ if(newsCache)return newsCache;
  const ids=new Set(),rows=[],origins={},parts=[];
- for(const file of readdirSync(base).filter(f=>f.endsWith('.json.gz')).sort()){
-  const bytes=readFileSync(new URL(file,base));
-  const from=file.split('.')[0];parts.push(hash(bytes));
-  if(onlyNews&&!['voices','periodicals'].includes(from))continue;
+ for(const from of ['periodicals','voices']){
+  const path=new URL(from+'.json.gz',base);
+  if(!existsSync(path))continue;
+  const bytes=readFileSync(path);parts.push(hash(bytes));
   const data=JSON.parse(gunzipSync(bytes));
   origins[from]={source:data.provider,date:data.asOf,loaded:data.origins.length,skipped:data.failed.length,records:data.rows.length,...(data.issues?{issues:data.issues}:{}),screen:data.screen};
   for(const [field,group,topic,detail,url] of data.rows){
@@ -66,28 +66,39 @@ export function library(onlyNews=false){
    const id=hash(url),name=key(topic);
    if(ids.has(id)||!name)continue;
    ids.add(id);
-   const news=['voices','periodicals'].includes(from)&&/^\d{4}-\d\d-\d\d/.test(detail);
-   rows.push({id,name,field,group,topic,detail,url,from,...(news?{published:detail.slice(0,10),...newsroom(url,group)}:{})});
+   if(/^\d{4}-\d\d-\d\d/.test(detail))rows.push({id,name,field,group,topic,detail,url,from,published:detail.slice(0,10),...newsroom(url,group)});
   }
  }
- if(!rows.length&&!onlyNews)throw Error('未找到本地索引。不得临时用搜索结果填充。');
- const result={version:hash(parts.join('.')),rows,origins};
- if(onlyNews)newsCache=result;else cache=result;
- return result
+ return newsCache={version:hash(parts.join('.')),rows,origins}
 }
 // The unit of selection is an authored subject with a located primary text,
 // work, course or study. A museum identifier or feed item is never such a unit.
+const screenTypes=new Set(['电影','剧情剧集','迷你剧与独立单元剧','电视动画','纪录节目','电视及网络节目','录像艺术']);
 let subjectCache;
+const redirects=new Map();
+export function canonicalRef(id){
+ if(typeof id!=='string'||id.startsWith('subject-'))return id;
+ subjects();
+ return redirects.get(id)||id
+}
 export function subjects(){
  if(subjectCache)return subjectCache;
  const rows=[],names=new Set(),anchors=new Set(),scopes=new Set();
+ const prior=new Map(JSON.parse(readFileSync(new URL('upgrades.json',import.meta.url),'utf8')));
  const filled=s=>typeof s==='string'&&!!key(s);
- for(const section of ['applied','arts','science','society']){
+ // Git explicitly allowlists published modules. Additional local modules
+ // have the same validation, identity, weight and search behaviour.
+ const modules=readdirSync(new URL('../subjects/',import.meta.url),{withFileTypes:true})
+  .filter(f=>f.isFile()&&/^[a-z][a-z0-9_-]*\.json$/.test(f.name)).map(f=>f.name.slice(0,-5)).sort();
+ if(!modules.length)throw Error('找不到学习专题');
+ for(const section of modules){
   const data=JSON.parse(readFileSync(new URL('../subjects/'+section+'.json',import.meta.url),'utf8'));
   if(!Array.isArray(data)||!data.length)throw Error('缺少专题目录 '+section);
   for(const entry of data){
-   if(!Array.isArray(entry)||entry.length!==6)throw Error('专题缺少独立底本 '+section);
-   const [field,topic,detail,terms,base,standing]=entry;
+   if(!Array.isArray(entry)||![6,7].includes(entry.length))throw Error('专题缺少独立底本 '+section);
+   const [field,topic,detail,terms,base,standing,film]=entry;
+   if(entry.length===7&&(field!=='影视与表演'||!screenTypes.has(film?.form)||!filled(film.language)))
+    throw Error('请标明影视作品的形式和原语 '+topic);
    if(![field,topic,detail].every(filled)||!Array.isArray(terms)||!terms.length||!terms.every(filled)||
     !Array.isArray(standing)||standing.length!==3||!standing.every(filled)||!['重要作品','历史进程','思想传统','学科主干'].includes(standing[0])||
     !Array.isArray(base)||base.length!==3||!base.every(filled)||!safeReference(base[0])||!base[0].startsWith('https://'))
@@ -97,13 +108,20 @@ export function subjects(){
    if(names.has(name)||anchors.has(anchor)||scopes.has(key(detail))||new Set([name,key(detail),key(observation),key(locator),key(significance)]).size!==5)
     throw Error('重复的专题、材料位置或说明 '+topic);
    names.add(name);anchors.add(anchor);scopes.add(key(detail));
-   rows.push({id:'subject-'+hash(name),name,field,group:lineage,kind,significance,topic,detail,terms,from:'subjects',section,url,locator,observation})
+   const id='subject-'+hash(name),aliases=prior.get(topic)||[];
+   for(const [alias,ref] of aliases){
+    if(!filled(alias)||!/^[a-f0-9]{16}$/.test(ref)||redirects.has(ref))throw Error('旧题映射有误 '+topic);
+    redirects.set(ref,id)
+   }
+   prior.delete(topic);
+   rows.push({id,name,field,group:lineage,kind,significance,topic,detail,terms,aliases:aliases.map(([alias])=>alias),from:'subjects',section,url,locator,observation,...(film?{film}:{})})
   }
  }
+ if(prior.size)throw Error('缺少升级后的专题 '+prior.keys().next().value);
  rows.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
  return subjectCache={version:hash(JSON.stringify(rows)),rows}
 }
-export const lookup=id=>subjects().rows.find(r=>r.id===id)||library().rows.find(r=>r.id===id);
+export const lookup=id=>subjects().rows.find(r=>r.id===canonicalRef(id))||news().rows.find(r=>r.id===id);
 function subjectSource(s,filters){
  const list=subjects(),rows=available(s,filters,list).eligible;
  return {version:hash(list.version+'|'+rows.map(r=>r.id).join('|')),rows}
@@ -135,9 +153,9 @@ function historyName(row,label){
 }
 function exclusions(s,version){
  const ids=new Set(),names=new Set(),artTitles=new Set(),links=new Set();
- const excluded=(s.invalid||[]).filter(x=>x.reason==='duplicate'||x.reason==='bad-data'||(x.reason==='thin'&&Date.now()-Date.parse(x.date)<90*86400000)||(x.reason==='unverifiable'&&(Date.now()-Date.parse(x.date)<7*86400000||x.version===(version??library(true).version))));
+ const excluded=(s.invalid||[]).filter(x=>x.reason==='duplicate'||x.reason==='bad-data'||(x.reason==='thin'&&Date.now()-Date.parse(x.date)<90*86400000)||(x.reason==='unverifiable'&&(Date.now()-Date.parse(x.date)<7*86400000||x.version===(version??news().version))));
  for(const item of [...s.shown,...s.sessions,...excluded]){
-  if(item.ref)ids.add(item.ref);
+  if(item.ref)ids.add(canonicalRef(item.ref));
   for(const k of [item.topic,item.title,...(item.aliases||[])])if(k){
    names.add(historyName(item,key(k)));
    if(item.from==='moma')artTitles.add(key(k))
@@ -151,10 +169,10 @@ function exclusions(s,version){
  }
  return {ids,names,artTitles,links,barred:effectiveFeedback(s).blocked}
 }
-function available(s,filters={},source=library(),withGroups=false){
+function available(s,filters={},source=subjects(),withGroups=false){
  const {ids,names,artTitles,links,barred}=exclusions(s,source.version);
- for(const id of filters.omit||[])ids.add(id);
- const fields=new Set(filters.fields||[]),groups=new Set(filters.groups||[]),forms=new Set(filters.forms||[]);
+ for(const id of filters.omit||[])ids.add(canonicalRef(id));
+ const kinds=new Set(filters.kinds||[]),fields=new Set(filters.fields||[]),groups=new Set(filters.groups||[]),forms=new Set(filters.forms||[]);
  const terms=[...barred,...(filters.skip||[])].filter(key);
  const accounts=new Set(terms.map(t=>t.trim().replace(/^@/,'').toLowerCase()));
  const blocked=terms.filter(t=>!t.startsWith('@')&&!/^\d{6,}$/.test(t)).map(blocker);
@@ -165,10 +183,11 @@ function available(s,filters={},source=library(),withGroups=false){
   if(ids.has(r.id)||r.from!=='subjects'&&links.has(r.url))continue;
   if(r.published&&corrections.has(r.id))r={...r,published:corrections.get(r.id)};
   if(r.from==='moma'?artTitles.has(r.name)&&names.has(historyName(r,r.name)):names.has(r.name))continue;
+  if(r.from==='subjects'&&r.aliases.some(a=>names.has(key(a))))continue;
   if(r.creatorId&&(links.has(r.identity)||links.has(r.workId)))continue;
   if(r.creatorId&&(accounts.has(r.account.replace(/^@/,'').toLowerCase())||r.theme&&links.has('theme:'+key(r.theme))))continue;
   if(restrict.size&&!restrict.has(r.platform)||langs.size&&!langs.has(r.lang))continue;
-  if(fields.size&&!fields.has(r.field)||groups.size&&!groups.has(r.group))continue;
+  if(kinds.size&&!kinds.has(r.kind)||fields.size&&!fields.has(r.field)||groups.size&&!groups.has(r.group))continue;
   if(forms.size&&!forms.has(screenForm(r)))continue;
   if(blocked.length){
    const raw=[r.field,r.group,r.topic,r.detail,...(r.terms||[])].join('|').normalize('NFKC');
@@ -185,10 +204,24 @@ function available(s,filters={},source=library(),withGroups=false){
  return {buckets,eligible}
 }
 export function stats(s){
- const {version,rows,origins}=library(),{eligible,buckets}=available(s,{},library(),true);
- const fields=Object.fromEntries([...buckets].map(([f,groups])=>[f,{records:[...groups.values()].reduce((n,g)=>n+g.length,0),branches:groups.size}]));
- const {order,...subjects}=pool(s);
- return {subjects,materials:{version,origins,total:rows.length,eligible:eligible.length,fields}};
+ const {order,...summary}=pool(s);
+ return {subjects:summary,recent:freshness(s)};
+}
+// Read-only editorial check. Every hit still needs human judgement.
+export function catalogReview(){
+ const {rows,version}=subjects();
+ const host=r=>new URL(r.url).hostname.replace(/^www\./,'');
+ const titles=rs=>rs.map(r=>r.topic);
+ const repeated=by=>[...family(rows,by)].filter(([k,a])=>k&&a.length>1).map(([,a])=>titles(a));
+ const fields=Object.fromEntries([...family(rows,r=>r.field)].map(([field,list])=>{
+  const sources=[...family(list,host)].sort((a,b)=>b[1].length-a[1].length);
+  return [field,{subjects:list.length,origins:sources.length,largest: sources[0][0],count:sources[0][1].length}]
+ }));
+ return {version,total:rows.length,fields,origins:family(rows,host).size,upgraded:rows.filter(r=>r.aliases.length).length,
+  sharedWorks:repeated(r=>key(r.topic.match(/《([^》]+)》/u)?.[1])),
+  sharedPages:repeated(r=>evidenceKey(r.url)),
+  sharedExplanations:repeated(r=>key(r.significance)),
+  note:'共同页面可能有独立章节。逐组核对学习对象、核心问题和解释是否重复。来源域名只反映分布，不能证明独立性或教学价值。'}
 }
 export function groups(s,field){
  const b=available(s,{fields:[field]},subjects(),true).buckets.get(field);
@@ -201,9 +234,9 @@ function weighted(entries){
 }
 
 const arts=new Set(['音乐','影视与表演','设计与建筑','游戏与互动','视觉艺术','文学与戏剧']);
-const workGroups=new Set(['独立游戏节','电影与动画','独立叙事与视觉小说','游戏创作','唱片与制作','Specific musical works','Specific films','Specific buildings','Specific works of fiction literature','Specific works of non-fiction literature','Poetic works']);
 const permanent=r=>!r.published;
 function screenForm(r){
+ if(r.from==='subjects')return r.film?.form||'';
  if(r.from==='screen')return r.group.split(' · ')[0];
  if(r.field!=='影视与表演'||r.published)return '';
  if(r.from==='arts'&&r.detail?.startsWith('Annecy International Animation Film Festival')){
@@ -215,7 +248,7 @@ function screenForm(r){
  if(['Specific television shows','Specific web video shows'].includes(r.group))return '电视及网络节目';
  return r.group==='Video'?'录像艺术':''
 }
-const screenLang=r=>r.from==='screen'&&r.detail?.startsWith('TVmaze · ')?r.detail.split(' · ')[2]:'';
+const screenLang=r=>r.film?.language||(r.from==='screen'&&r.detail?.startsWith('TVmaze · ')?r.detail.split(' · ')[2]:'');
 function screenPick(rows,batch,history){
  const prior=batch.filter(screenForm);
  const languages=new Set(prior.map(screenLang).filter(Boolean));
@@ -231,7 +264,7 @@ function screenPick(rows,batch,history){
  const groups=family(random([...sources.values()]),r=>screenLang(r)||r.group);
  return random(random([...groups.values()]))
 }
-const rare=r=>r.from==='subjects'&&['游戏与互动','语言学习','世界文化与手艺','日常与体育'].includes(r.field)||r.from==='unesco'||r.group==='独立游戏节'||['民族志与实验影像','书写与文字设计','文学与亚文化','来自各地的声音','历史图像与档案','时装与服饰文化'].includes(r.group);
+const rare=r=>['游戏与互动','语言学习','世界文化与手艺','日常与体育'].includes(r.field);
 const shuffle=list=>{
  const a=list.slice();
  for(let i=a.length-1;i>0;i--){const j=randomInt(i+1);[a[i],a[j]]=[a[j],a[i]]}
@@ -257,7 +290,7 @@ function family(rows,by){
  return map;
 }
 export function freshness(s,date=new Date()){
- const source=library(true),day=localDate(date),{eligible}=available(s,{},source),all=source.rows.filter(x=>x.published);
+ const source=news(),day=localDate(date),{eligible}=available(s,{},source),all=source.rows.filter(x=>x.published);
  const releases=Object.entries(source.origins);
  const summary=list=>{
   const window=days=>list.filter(r=>recent(r,day,days));
@@ -273,20 +306,8 @@ const sciences=new Set(['科学与数学','生命与自然','工程与技术','�
 const economy=new Set(['政治与制度','经济与商业','社会与人类学']);
 const humanities=new Set(['历史','思想与宗教','文学与戏剧']);
 const industryGroups=new Set(['贸易与产业投资','制造业与工厂','物流与供应链','拉美能源产业','印度能源产业','电子与半导体工业','交通工程与政策']);
-const isIndustry=r=>r.section==='applied'&&['经济与商业','城市与地理','工程与技术'].includes(r.field)||r.from==='industry'||industryGroups.has(r.group);
-function corner(r){
- if(r.from==='subjects')return r.group;
- if(r.from==='wals')return '语言与书写';
- if(r.from==='unesco'&&/\b(wrestling|games?|sport|archery|race|racing|martial arts|equestrian)\b/i.test(r.topic))return '传统竞技';
- if(r.from==='unesco')return r.group;
- if(r.field==='城市与地理')return '城市与地理';
- if(r.field==='日常与体育')return '日常与体育';
- if(r.from==='world'&&/justice|constitution|law\b|legal|courts|legislat|jurisprud/i.test(r.group+' '+r.detail))return '法律制度';
- if(r.from==='world'&&/agricultur|farming|food|fishery|fishing|fisheries|forestry|water supply|sanitation/i.test(r.group))return '农业与基础设施';
- if(r.from==='world'&&/ecology|ecosystem|environment|biodiversity|conservation/i.test(r.group))return '生态与环境';
- if(r.from==='world'&&/language|linguistics|phonetics|writing systems/i.test(r.group))return '语言与书写';
- return ''
-}
+const isIndustry=r=>r.section==='industry'||r.section==='applied'&&['经济与商业','城市与地理','工程与技术'].includes(r.field)||industryGroups.has(r.group);
+const corner=r=>r.from==='subjects'?r.group:'';
 const standard=['本周','本月','政经社会','文史哲','理工与生活','作品','小众','盲区','延伸'];
 function balancedLayout(s,hasCreators){
  const recent=s.shown.slice(-30).map(x=>x.lane);
@@ -309,17 +330,12 @@ function chooseNews(rows,used,outlets,languages,international=false,history=[]){
  const sources=family(a,r=>r.outlet);
  return random(random([...sources.values()]));
 }
-const artist=r=>r?.from==='moma'?key(r.detail?.split(' · ')[0]):'';
-function weightedPick(rows,used,artists){
+function weightedPick(rows,used){
  const fields=family(rows,r=>r.field);
  const unused=[...fields.keys()].filter(x=>!used.has(x));
  const chosen=fields.get(random(unused.length?unused:[...fields.keys()]));
  const branches=family(chosen,r=>r.group);
- const pile=weighted([...branches]);
- if(pile[0].from!=='moma')return random(pile);
- const authors=family(pile,artist);
- const pool=prefer([...authors.keys()],a=>a&&!artists.has(a));
- return random(authors.get(random(pool)))
+ return random(weighted([...branches]))
 }
 // The editor sees independent leads. Only the object actually taught enters memory.
 export function editorial(s,mode){
@@ -337,31 +353,47 @@ export function editorial(s,mode){
   if(!row||leads.some(l=>l.item.name===row.name||l.item.id===row.id))return;
   leads.push({kind,item:row})
  }
- if(pool.length)add('explore',weightedPick(pool,fields,new Set([...s.shown.slice(-40),...past].map(artist).filter(Boolean))));
+ if(pool.length)add('explore',weightedPick(pool,fields));
  const linked=bridges(s,remaining.filter(permanent));
  if(linked.length)add('connection',random(prefer(linked,r=>r.field!==s.sessions[r.bridge.index]?.field)));
  return leads.map(({kind,item:{name,...item}})=>({kind,item}))
+}
+// Search terms include supporting concepts. Only unambiguous title forms
+// can choose a subject, never a substring or a merely related keyword.
+export function namedSubject(term){
+ const name=key(term);
+ if(!name)return;
+ const list=subjects().rows;
+ const exact=list.find(r=>r.name===name||r.id===canonicalRef(term));
+ if(exact)return exact;
+ const matches=list.filter(r=>{
+  const work=r.topic.match(/《([^》]+)》/u);
+  return r.aliases.some(a=>key(a)===name)||work&&key(work[1])===name||key(r.film?.title)===name||
+   (r.field==='游戏与互动'||r.film)&&work&&r.kind==='重要作品'&&key(r.terms[0])===name&&!r.film?.title
+ });
+ if(matches.length===1)return matches[0]
 }
 export function findSubjects(term,limit=15){
  const word=key(term);
  if(!word)return [];
  const matches=[];
- for(const row of [...subjects().rows,...library().rows]){
+ for(const row of subjects().rows){
   let rank=row.name===word?0:row.name.startsWith(word)?1:row.name.includes(word)?2:3;
-  if(row.from==='subjects'&&rank===3&&[row.group,...row.terms].some(t=>key(t).includes(word)))rank=2;
+  if([...row.terms,...row.aliases,row.film?.title].some(t=>key(t)===word))rank=Math.min(rank,1);
+  if(rank===3&&[row.group,row.field,...row.terms,...row.aliases,row.film?.title].some(t=>key(t).includes(word)))rank=2;
   if(rank===3)continue;
-  matches.push({rank,from:row.from,locator:row.locator,kind:row.kind,significance:row.significance,id:row.id,topic:row.topic,field:row.field,group:row.group,url:row.url,detail:row.detail})
+  matches.push({rank,from:row.from,locator:row.locator,terms:row.terms,observation:row.observation,film:row.film,kind:row.kind,significance:row.significance,id:row.id,topic:row.topic,field:row.field,group:row.group,url:row.url,detail:row.detail})
  }
- return matches.sort((a,b)=>a.rank-b.rank||Number(b.from==='subjects')-Number(a.from==='subjects')||a.topic.length-b.topic.length).slice(0,limit)
+ return matches.sort((a,b)=>a.rank-b.rank||a.topic.length-b.topic.length).slice(0,limit)
 }
 export function references(links){
  if(links==null)return [];
  if(!Array.isArray(links))throw Error('关联必须是数组');
  if(!links.length)return [];
- const wanted=new Set(links.map(x=>x.ref));
- const indexed=new Map([...subjects().rows,...library().rows].filter(x=>wanted.has(x.id)).map(x=>[x.id,x]));
+ const wanted=new Set(links.map(x=>canonicalRef(x.ref)));
+ const indexed=new Map(subjects().rows.filter(x=>wanted.has(x.id)).map(x=>[x.id,x]));
  return links.map(l=>{
-  const r=indexed.get(l.ref);
+  const r=indexed.get(canonicalRef(l.ref));
   if(!r||typeof l.why!=='string'||!l.why.trim()||!safeReference(l.source)||!l.source.startsWith('https://'))throw Error('请提供库内目标 ref、关联依据 why 和核查来源 source');
   return {ref:r.id,topic:r.topic,field:r.field,url:r.url,why:l.why.trim(),source:l.source}
  });
@@ -372,16 +404,16 @@ function bridges(s,rows,session){
   if(session!=null&&i!==session)continue;
   for(const l of (x.connections||[])){
    if(!l.ref||!l.why||!l.source)continue;
-   links.set(l.ref,{index:i,from:x.topic,why:l.why,source:l.source})
+   links.set(canonicalRef(l.ref),{index:i,from:x.topic,why:l.why,source:l.source})
   }
  }
  return links.size?rows.filter(r=>links.has(r.id)).map(r=>({...r,bridge:links.get(r.id)})):[];
 }
 export function trails(s,index){
- const open=new Set(bridges(s,available(s,{}, {rows:[...subjects().rows,...library().rows]}).eligible,index).map(r=>r.id));
- const learned=new Map(s.sessions.map((x,i)=>[x.ref,i]).filter(([id])=>id));
+ const open=new Set(bridges(s,available(s).eligible,index).map(r=>r.id));
+ const learned=new Map(s.sessions.map((x,i)=>[canonicalRef(x.ref),i]).filter(([id])=>id));
  return s.sessions.map((x,i)=>({index:i,topic:x.topic,next:x.next,
-   links:(x.connections||[]).map(l=>({...l,unseen:open.has(l.ref),studied:learned.get(l.ref)}))})).filter(x=>index==null||x.index===index)
+   links:(x.connections||[]).map(l=>({...l,ref:canonicalRef(l.ref),unseen:open.has(canonicalRef(l.ref)),studied:learned.get(canonicalRef(l.ref))}))})).filter(x=>index==null||x.index===index)
 }
 export function draw(s,e,date){
  if(s.pending)throw Error('本批尚未展示，请沿用已锁定的对象');
@@ -394,7 +426,7 @@ export function draw(s,e,date){
  if(!need)throw Error('没有待补位的选题');
  const old=e.fill?s.lastBatch:null;
  const filters={};
- for(const k of ['fields','groups','forms','skip','omit','platforms','langs']){
+ for(const k of ['fields','groups','forms','kinds','skip','omit','platforms','langs']){
   filters[k]=e[k]??old?.filters[k]??[];
   if(!Array.isArray(filters[k])||filters[k].some(x=>typeof x!=='string'||!x.trim()))throw Error('限制条件须为非空字符串数组')
  }
@@ -409,24 +441,27 @@ export function draw(s,e,date){
  if(mode==='screen'&&limited)throw Error('影视目录没有可按天筛选的首发日。近期影评可按影视与表演领域查阅');
  if(filters.platforms.some(p=>!platforms.includes(p)))throw Error('自媒体平台可选 B站、YouTube、小红书');
  if((filters.platforms.length||filters.langs.length)&&mode!=='creator')throw Error('限定自媒体平台或原语时请使用 creator');
- if(filters.forms.length&&mode!=='screen')throw Error('限定影视类型时请用 screen 模式');
+ if(filters.forms.length&&mode!=='screen'&&mode!=='uniform')throw Error('限定影视类型时请用 screen 或 uniform 模式');
  if(!['mix','recent','uniform','spread','art','industry','science','screen','creator'].includes(mode))throw Error('未知模式');
  const standardPool=mode==='uniform'&&!limited;
  const source=standardPool?subjectSource(s,filters):
-  limited||mode==='creator'?library(true):mode==='screen'?library():
-  mode==='mix'?{origins:library(true).origins,version:hash(subjects().version+library(true).version),rows:[...subjects().rows,...library(true).rows]}:subjects();
+  limited||mode==='creator'?news():
+  mode==='mix'?{origins:news().origins,version:hash(subjects().version+news().version),rows:[...subjects().rows,...news().rows]}:subjects();
  const pool=mode==='creator'?[]:standardPool?source.rows:available(s,filters,source).eligible;
  const eligible=limited?pool.filter(x=>recent(x,day,filters.days)):pool;
+ if(!limited&&mode!=='mix'&&mode!=='creator'){
+  const matches=({screen:screenForm,art:x=>arts.has(x.field),science:x=>sciences.has(x.field)||x.field==='日常与体育',industry:isIndustry})[mode];
+  if(matches&&eligible.filter(matches).length<need)throw Error('指定范围余量不足，只有 '+eligible.filter(matches).length+' 项，所需 '+need+' 项。可指定更少的数量。')
+ }
  const existing=slots.filter(Boolean).map(id=>s.shown[id-1]);
  const used=new Set(existing.map(x=>x.field)),seen=new Set(existing.map(x=>key(x.topic)));
  const outlets=new Set(existing.map(x=>x.outlet).filter(Boolean)),languages=new Set(existing.map(x=>x.lang).filter(Boolean));
  const dated=eligible.filter(x=>x.published),core=eligible.filter(permanent);
- const culture=(limited?dated:core).filter(x=>arts.has(x.field)),works=culture.filter(x=>x.kind==='重要作品'||x.from==='moma'||workGroups.has(x.group)||screenForm(x)),small=core.filter(rare);
- const screens=mode==='mix'?culture.filter(r=>r.field==='影视与表演'):works.filter(r=>r.from!=='moma'&&screenForm(r));
+ const culture=(limited?dated:core).filter(x=>arts.has(x.field)),works=culture.filter(x=>x.kind==='重要作品'||screenForm(x)),small=core.filter(rare);
+ const screens=works.filter(screenForm);
  const threads=bridges(s,eligible,filters.session);
  const ordinary=core.filter(x=>!arts.has(x.field)&&!rare(x));
  const covered=new Set(s.shown.slice(-30).map(x=>x.group));
- const artists=new Set([...s.shown.slice(-40),...existing].map(artist).filter(Boolean));
  const recentSubjects=s.shown.slice(-60);
  const layout=e.layout||(old?.mode===mode&&old.layout)||(mode==='mix'?balancedLayout(s,true).slice(0,count):Array(count).fill(({recent:'近期',art:'文艺',screen:'影视作品',creator:'自媒体',uniform:'等概率',spread:'分散',industry:'行业',science:'理工与生活'})[mode]));
  // External draws use one-based ranks in the frozen eligible order. Never rerank them.
@@ -512,9 +547,8 @@ export function draw(s,e,date){
    if(!a.length)throw Error((limited?'近 '+filters.days+' 天符合条件的未见题只有 '+drawn.length+' 个，仍需 '+(need-drawn.length)+' 个。':'')+'所选范围余量不足，不会临时拼题');
    if(lane==='小众'||lane==='探索')a=prefer(a,x=>!covered.has(x.group));
    if(lane==='通识'||lane==='探索')a=prefer(a,x=>!used.has(x.field));
-   r=focus&&mode==='screen'?screenPick(a,[...existing,...drawn],recentSubjects):mode==='uniform'?random(a):weightedPick(a,used,artists)
+   r=focus&&mode==='screen'?screenPick(a,[...existing,...drawn],recentSubjects):mode==='uniform'?random(a):weightedPick(a,used)
   }
-  if(artist(r))artists.add(artist(r));
   if(r.theme)themes.add(key(r.theme));
   used.add(r.field);seen.add(r.name);covered.add(r.group);
   if(r.outlet){outlets.add(r.outlet);languages.add(r.lang)}
@@ -531,7 +565,7 @@ export function draw(s,e,date){
  if(liveSlots.length)beginLive(s,s.pending,liveSlots,date)
 }
 
-// Only the random channel order is locked at draw time. Never add a post to library().
+// Only the random channel order is locked at draw time. Never add a post to the permanent catalogue.
 const insist=(ok,why)=>{if(!ok)throw Error(why)};
 function beginLive(s,p,numbers,date){
  const f=p.audit.filters;
@@ -746,7 +780,7 @@ export function finalize(s,cards,date){
   const id=s.shown.length+1;
   s.shown.push({id,ref:r.id,date,topic:r.topic,field:r.field,group:r.group,url:r.url,title:c.title,why:c.why,
    from:r.from,lane:r.lane,angle:r.angle,detail:r.detail,published:r.published&&c.review?.published||r.published,outlet:r.outlet,lang:r.lang,edition:r.edition,bridge:r.bridge,review:c.review,
-   ...(r.from==='subjects'?{kind:r.kind,section:r.section,terms:r.terms,significance:r.significance,locator:r.locator,observation:r.observation}:{}),
+   ...(r.from==='subjects'?{kind:r.kind,section:r.section,film:r.film,terms:r.terms,significance:r.significance,locator:r.locator,observation:r.observation}:{}),
    ...(r.from==='moma'?{workScope:workScope(r)}:{}),...(!r.creatorId&&c.review?.theme?{theme:c.review.theme}:{}),
    ...(r.creatorId?{creatorId:r.creatorId,platform:r.platform,creator:r.creator,account:r.account,author:r.author,theme:r.theme,
     identity:r.identity,workId:r.workId,form:r.form,discovery:r.discovery,channel:r.channel,evidence:r.evidence}:{}),
@@ -775,7 +809,7 @@ export function disqualify(s,e,date){
   if(!pause)count[x.number]=(count[x.number]||0)+1
  }
  (s.invalid??=[]).push(x.creatorId?{ref:x.id,date,reason:e.reason,creator:true}:
-  {ref:x.id,topic:x.topic,url:x.url,date,reason:e.reason,detail:e.detail,from:x.from,workScope:workScope(x),version:x.from==='subjects'?subjects().version:library(true).version,
+  {ref:x.id,topic:x.topic,url:x.url,date,reason:e.reason,detail:e.detail,from:x.from,workScope:workScope(x),version:x.from==='subjects'?subjects().version:news().version,
    ...(e.reason==='date-mismatch'?{published:e.published}:{}),
    ...(e.reason==='thin'?{kind:e.kind,source:e.source,number:x.number}:{})});
  if(e.reason==='excluded')p.audit.filters.omit=[...(p.audit.filters.omit||[]),x.id];

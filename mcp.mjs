@@ -9,7 +9,7 @@ const root=new URL('./',import.meta.url);
 const skill=new URL('.agents/skills/again/',root);
 const entry=fileURLToPath(new URL('again.mjs',root));
 const docs=['guide','skill','operations','lesson','screen','creators','catalog'];
-const read='open brief guide current prepare evidence trace read media progress saved trails coverage memory preferences timeline find recall freshness pool stats groups inventory channels feeds inspect'.split(' ');
+const read='open brief guide current prepare evidence trace read media progress saved trails coverage memory preferences timeline find recall freshness pool stats catalogReview groups inventory channels feeds inspect'.split(' ');
 const change=['start','draw','physical','live','page','archive'];
 const object=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false});
 const choice=list=>({type:'string',enum:list});

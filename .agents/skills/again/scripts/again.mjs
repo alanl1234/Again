@@ -1,8 +1,8 @@
 // Again的会话记忆。语义判断和联网调研由会话完成，工具只管记录和校验。
 import {unlinkSync,existsSync,readFileSync,writeFileSync,renameSync} from 'node:fs';
-import {draw,finalize,disqualify,retry,stats,groups,key,findSubjects,freshness,trails,references,lookup,pool,coverage,localDate,channels,intake,screen,renew,recheck} from './draw.mjs';
+import {draw,finalize,disqualify,retry,stats,groups,key,canonicalRef,namedSubject,findSubjects,freshness,trails,references,lookup,pool,coverage,localDate,channels,intake,screen,renew,recheck} from './draw.mjs';
 import {fileURLToPath} from 'node:url';
-import {refreshWindow} from './draw.mjs';
+import {refreshWindow,catalogReview} from './draw.mjs';
 import {argumentMap,depthReport} from './depth.mjs';
 import {assignment,assignmentGaps,reviewDraft} from './teaching.mjs';
 import {checkLesson,publish} from './folio.mjs';
@@ -14,7 +14,7 @@ export {recall} from './memory.mjs';
 import {homedir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {join,resolve} from 'node:path';
-import {guide,practice,rehearse} from './guide.mjs';
+import {guide,practice,rehearse,resume} from './guide.mjs';
 const file=new URL('../../../../学习记忆.json',import.meta.url);
 const check=(ok,msg)=>{if(!ok)throw Error(msg)};
 const text=x=>typeof x==='string'&&!!x.trim();
@@ -77,7 +77,7 @@ export function prepare(s,id=s.selected){
  }).slice(-4);
  const commission=assignment({...c,question:c.review?.question,anchor:c.review?.anchor});
  return {topic:c.topic,title:c.title,why:c.why,field:c.field,detail:c.detail,aliases:c.aliases,
-  group:c.group,kind:c.kind,significance:c.significance,terms:c.terms,locator:c.locator,observation:c.observation,media:c.media,
+  group:c.group,kind:c.kind,film:c.film,significance:c.significance,terms:c.terms,locator:c.locator,observation:c.observation,media:c.media,
   question:c.review?.question,anchor:c.review?.anchor,bridge:c.bridge,
   ...(c.published?{published:c.published,lang:c.lang,needsReview:true,
     warning:'保留当时的报道日期。开讲前核对原始发布、实际发生日、是否实施、后续与更正。'}:{}),
@@ -96,7 +96,13 @@ export function opening(s,intent='visit',target){
   check(Number.isInteger(n)&&n>=1&&n<=10&&id,'需要当前批次的有效编号');
   lead={action:'prepare',id}
  }else if(intent==='topic'){
-  check(text(target),'缺点题对象');lead={action:'teach',topic:target}
+  check(text(target),'缺点题对象');
+  const item=namedSubject(target);
+  const card=item&&s.shown.findLast(x=>canonicalRef(x.ref)===item.id);
+  const previous=item&&s.sessions.findLastIndex(x=>canonicalRef(x.ref)===item.id&&!x.name);
+  if(previous>=0)lead=resume(s.sessions[previous],previous);
+  else if(card)lead={action:'prepare',id:card.id};
+  else lead=item?{action:'research',item}:{action:'teach',topic:target}
  }else lead=guide(s,visit?'auto':intent,target,progress(s));
  const subject=['select','prepare'].includes(lead.action)?prepare(s,lead.id):undefined;
  const index=subject?.resume?.index??(lead.action==='followup'?lead.index:undefined);
@@ -330,7 +336,7 @@ export function update(before,e){
   }else if(e.ref){
    const r=lookup(e.ref);
    subject=r;
-   check(r,'未找到对应对象');item.url=r.url;item.field??=r.field
+   check(r,'未找到对应对象');item.ref=r.id;item.url=r.url;item.field??=r.field
   }
   if(subject?.theme)item.theme=subject.theme;
   if(subject?.from==='moma'){item.from='moma';item.detail=subject.detail;item.workScope=subject.workScope}
@@ -447,7 +453,7 @@ async function physical(arg,scope){
  check(!fill||s.lastBatch?.mode==='uniform','仅能原位补同概率专题');
  check(!scope||!fill&&!resume,'原位补抽沿用原范围');
  const filters=fill?s.lastBatch.filters:scope?JSON.parse(scope):{};
- if(scope)check(filters&&Object.keys(filters).every(k=>['fields','groups','skip','omit'].includes(k)&&Array.isArray(filters[k])&&filters[k].every(text)),'请使用有效的专题范围');
+ if(scope)check(filters&&Object.keys(filters).every(k=>['fields','groups','forms','kinds','skip','omit'].includes(k)&&Array.isArray(filters[k])&&filters[k].every(text)),'请使用有效的专题范围');
  const {version,size,missing}=pool(s,filters);
  const count=resume?missing:fill?s.current.filter(x=>!x).length:Number(arg??10);
  check(Number.isInteger(count)&&count>0&&count<=10&&count<=size,'数量须为 1 至 10，当前专题余量 '+size);
@@ -470,6 +476,9 @@ async function physical(arg,scope){
 export async function main(){
  try{
   const [cmd,arg]=process.argv.slice(2);
+  const tail=process.argv.slice(4);
+  const countArg=cmd==='draw'?tail.find(t=>t.startsWith('--count=')):undefined;
+  const choices=tail.filter(t=>t!==countArg);
   const at=process.argv.slice(3).find(v=>v.startsWith('--index='));
   const result=cmd==='physical'?await physical(arg,process.argv[4]):cmd==='write'?commit(JSON.parse(readFileSync(0,'utf8').replace(/^\uFEFF/,''))):
   cmd==='guide'?((s)=>guide(s,arg,process.argv[4],progress(s)))(load()):
@@ -486,8 +495,8 @@ export async function main(){
   cmd==='find'?findSubjects(process.argv.slice(3).join(' ')):cmd==='recall'?recall(load(),process.argv.slice(3).filter(x=>!/^--(from|to)=/.test(x)).join(' '),
     Object.fromEntries(process.argv.slice(3).filter(x=>/^--(from|to)=/.test(x)).map(x=>x.slice(2).split('=')))):
   cmd==='freshness'?freshness(load()):
-  cmd==='pool'?pool(load(),arg?JSON.parse(arg):{}):cmd==='stats'?stats(load()):cmd==='groups'?groups(load(),arg):
-  cmd==='draw'?load().pending||commit({action:'draw',mode:arg||'uniform',...(arg==='screen'?{forms:process.argv.slice(4)}:arg==='creator'?{platforms:process.argv.slice(4)}:{})}):
+  cmd==='catalogReview'?catalogReview():cmd==='pool'?pool(load(),arg?JSON.parse(arg):{}):cmd==='stats'?stats(load()):cmd==='groups'?groups(load(),arg):
+  cmd==='draw'?load().pending||commit({action:'draw',mode:arg||'uniform',...(countArg?{count:Number(countArg.slice(8))}:{}),...(arg==='screen'?{forms:choices}:arg==='creator'?{platforms:choices}:{})}):
   cmd==='current'?batch(load()):cmd==='audit'?{draws:load().draws,invalid:load().invalid}:cmd==null||cmd==='context'?context(load()):(()=>{throw Error('未知操作，请查阅操作约定')})();
   const visible=(_,x)=>{
    if(!x?.order||!Array.isArray(x?.candidates)||!Array.isArray(x?.passed))return x;

@@ -4,6 +4,8 @@ import {checkLesson} from './folio.mjs';
 import {key} from './draw.mjs';
 import {evidenceKey} from './media.mjs';
 const approaches=[
+ ['everyday',/日常与体育/,'从日常现象或一段完整动作入手，把规则、环境和身体条件里真正影响结果的环节讲清。','用对照观察、动作分解、规则原文或可复算的量级核验。区分比赛约定、物理规律和个体差异。'],
+ ['craft',/世界文化与手艺/,'从有年代、产地和使用场合的实物或表演入手，解释材料、技法、分工与使用方式的关系。','比较另一件有出处的作品或另一地的实践。查制作者和使用者自己的解释，辨别外来分类或后来的想象。'],
  ['language',/语言学习|外语|口语|语法|会话练习/,'给完整场景、自然说法和含义，解释一个决定语气或意义的具体形式。','换说话人、关系或语境，实际写出变化后的表达。解释旧说法哪里仍然自然、哪里会造成误解。'],
  ['music',/音乐|声乐|作曲|听辨/,'确定可核版本，从可听的具体变化讲到声音、结构和表现效果的关系。','找另一处相似材料或另一版本实证比较。区分听得见的事实、谱面依据、作者自述和听者的解释。'],
  ['taste',/视觉艺术|设计|美术|建筑|摄影|审美|工艺/,'把作品、制作条件和局部安排放到一起。跟踪视线从哪里到哪里，是什么改变了空间、触感或轻重。','用处理同一问题的另一件实物或明确标注的自制对照，检验最初的形式判断。说明另一种看法为何成立。'],
@@ -18,11 +20,14 @@ function method(field,mode){
  const [, ,explain,test]=found||[null,null,'从可查的具体材料追到起作用的中间环节。','对照另一份独立材料，检验结论会在哪里失效。'];
  return {explain,test}
 }
+const diplomaticHistory=links=>links?.some(x=>/^https:\/\/history\.state\.gov\//i.test(x?.url||x));
+const archiveCheck='美国国务院的外交史回顾有特定观察位置。用当事地的档案、原语文献或当地研究核对一项影响结论的判断，说明哪些能相互印证，哪些仍属单方解释。找不到时限定结论。';
 export function assignment({field,group,kind,significance,locator,observation,mode,question,topic,anchor,detail,sources,url,needsReview,published}){
  return {question:question||topic,startingPoint:anchor||detail,field,
   ...(significance?{subject:{topic,kind,lineage:group,significance,scope:detail,locator,observation},
    scopeCheck:'交代专题在这条脉络里的来由及地位。底本中的局部承担举证作用，讲完必须回到完整专题，解释跨作品、时代或条件仍成立的部分。'}:{}),
   material:sources||[url].filter(Boolean),
+  ...(diplomaticHistory([url,...(sources||[])])?{archiveCheck}:{}),
   ...method(field,mode),...(needsReview||published?{dateCheck:'重新核实首发、实际发生时间、目前进展和更正。'}:{}),
   delivery:'自己补足读懂这件事所需的背景。把解释、验证和有边界的答案放在同一条回复里。关键依据跟着具体说法出现。不要把结论留到下一轮。'}
 }
@@ -46,6 +51,7 @@ export function reviewDraft(d,subject){
  const report=checkLesson(d);
  const map=argumentMap(d,report.depth);
  const gaps=[...report.depth.gaps],checks=[...report.warnings.filter(w=>!gaps.includes(w))];
+ if(diplomaticHistory(d.sources)||diplomaticHistory(subject?.originalSources))checks.push(archiveCheck);
  if(subject?.question&&key(subject.question)!==key(d.focus?.question))checks.push('核对实际回答是否覆盖抽题承诺。不要悄悄缩小或换掉问题。');
  gaps.push(...assignmentGaps(d,subject,report.depth));
  const observed=new Set(map.excerpts.material?.refs);

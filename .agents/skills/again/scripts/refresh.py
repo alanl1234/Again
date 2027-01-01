@@ -170,6 +170,7 @@ def prepare(name,previous,results):
     return dict(provider=previous.get('provider',name),asOf=TODAY.isoformat(),origins=success,failed=list(failures),
                 issues=failures,added=sum(r[-1] not in before for r in retained),screen=report,rows=retained)
 def refresh(force=False,only=None):
+    ROOT.mkdir(exist_ok=True)
     names=[only] if only else ['voices','periodicals']
     old={name:read(name) for name in names}
     if not force and all(x.get('asOf')==TODAY.isoformat() for x in old.values()):

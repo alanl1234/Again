@@ -17,15 +17,15 @@
 
 ## 抽签与展示
 
-普通随机从 [专题库](catalog.md) 抽。先看 brief，已有 pending 继续原批次。否则用 `physical`，默认十项，读者指定三个就用 `physical 3`。可追加一个 JSON 对象限制 fields、groups、skip、omit。MCP 在 again_run 用 physical，args 中的数量是字符串。联网只向 RANDOM.ORG 发送数量和范围。程序固定有序池，按返回顺序保留首个序号，重复时只追加缺额，登记来源、版本、序号和本轮对应对象。服务不可用时不偷换抽取方式。来源说明见 [RANDOM.ORG](https://www.random.org/integers/)，未独立验证熵源。
+普通随机从 [专题库](catalog.md) 抽。先看 brief，已有 pending 继续原批次。否则用 `physical`，默认十项，读者指定三个就用 `physical 3`。可追加一个 JSON 对象限制 fields、groups、kinds、forms、skip、omit。MCP 在 again_run 用 physical，args 中的数量是字符串。联网只向 RANDOM.ORG 发送数量和范围。程序固定有序池，按返回顺序保留首个序号，重复时只追加缺额，登记来源、版本、序号和本轮对应对象。服务不可用时不偷换抽取方式。来源说明见 [RANDOM.ORG](https://www.random.org/integers/)，未独立验证熵源。
 
 其他物理随机源可手工导入。用 `pool`（可同样追加 JSON 过滤对象）取 version、size、order，取得 1 到 size 的不重复序号，在 write 的 draw 事件中填 mode 为 uniform、count、同一过滤范围及 sample（version、size、ranks、实际请求 source）。不能手选序号。材料只服务于已定专题。
 
 
 选中的讲稿在 focus.question 保留备课返回的 subject.question。若表述经过改写，用 focus.originalQuestion 保留原问题，正文写法自由。正式论证须回到先前核验的具体材料。换用新版本、纠错或找到更直接的一手证据时，focus.sourceChange 说明原材料的局限和新证据的出处，同时在正文里解释改动。选题、库内带学及系列不能仅凭摘要登记完成。旧稿照常可读。
 
-1. 进入会用到订阅的随机学习会话先执行一次 `start`。只抽自媒体、影视或长期题不更新无关订阅。它按本地日期独立验收固定源，库已是当天则不联网。不得按用户口味更换数据源。只想离线时用 `freshness`。用 `pool` 查剩余专题，`stats` 分列专题与素材，`groups "音乐"` 查具体分支。已有 pending 先恢复，`current` 读取已展示编号，`audit` 查看批次与作废记录。
-2. 指定综合模式用 `draw mix`。明确只用本地系统随机源时，同概率抽专题用 `draw uniform`，分领域用 `draw spread`，长期文艺题用 `draw art`，产业和技术用 `draw industry`，理工与生活科学用 `draw science`，近 30 天用 `draw recent`。其他时间范围用 `mode: "recent"` 和整数 `days`（1 至 365，含本地今天）。限定领域或分支用 `fields`、`groups` 数组，临时避开用 `skip` 关键词数组。现有材料不足按实说明，严格范围未经同意不能放宽。处理 `audit.notices` 的日期警示，不宣称实时。明确指定 days 后只保留该时段内的订阅，可与领域、行业、科学或文艺模式同时使用。影视作品缺少准确发行日，不按订阅日期筛影片。指定 creator 时 days 按投稿发表日和内容适用期筛选。
+1. 进入会用到订阅的随机学习会话先执行一次 `start`。只抽自媒体、影视或长期题不更新无关订阅。它按本地日期独立验收固定源，库已是当天则不联网。不得按用户口味更换数据源。只想离线时用 `freshness`。用 `pool` 查剩余专题，`stats` 分列可用专题与订阅时效，`catalogReview` 自审专题，`groups "音乐"` 查具体分支。已有 pending 先恢复，`current` 读取已展示编号，`audit` 查看批次与作废记录。
+2. 指定综合模式用 `draw mix`。本地抽取可追加 `--count=3` 等参数。明确只用本地系统随机源时，同概率抽专题用 `draw uniform`，分领域用 `draw spread`，长期文艺题用 `draw art`，产业和技术用 `draw industry`，理工与生活科学用 `draw science`，近 30 天用 `draw recent`。其他时间范围用 `mode: "recent"` 和整数 `days`（1 至 365，含本地今天）。限定领域或分支用 `fields`、`groups` 数组，临时避开用 `skip` 关键词数组。现有材料不足按实说明，严格范围未经同意不能放宽。处理 `audit.notices` 的日期警示，不宣称实时。明确指定 days 后只保留该时段内的订阅，可与领域、行业、科学或文艺模式同时使用。影视作品缺少准确发行日，不按订阅日期筛影片。指定 creator 时 days 按投稿发表日和内容适用期筛选。
 3. 若有 pending.live，先按[实时审核](creators.md)处理本轮渠道，完成前不提交 offer。其余位置的 `drawn` 固定对象和原编号。核对原名、译名、不同版本、相同事件和历史别名。逐题打开有效资料，专题保留正式题名，按底本查实再说明。材料索引的标题不能直接拿来冒充专题。近期文章另查事件发生时间、后续和更正。抽到流派或作者时，选有出处的代表作品进入，保留原对象。冷门不构成换题理由。
 4. 用 `invalid` 原位补抽必须给 `ref`（抽签 id）、`reason` 与具体的 `detail`。实质重复、索引错误、用户排除、多源无法核实分别用 duplicate / bad-data / excluded / unverifiable。页面不能访问先找同一对象的其他出处。物理抽签作废后进入 shortage，直接用 `physical` 以新外部序号补空位，或用 pool 取剩余版本与 missing，凭新 sample 提交 resume。不得自动转用本地随机。另有内容初筛，见下文。返回 shortage 保留合格项，用户同意后给 `resume`、`consent` 与新 `fields`、`groups` 或 `days`。要求整批换新才重新抽。
 5. 用 `offer` 提交 `cards`，只含新抽的位置。每项有 `number, ref, title, why, sources, aliases, review`，依次为原编号、抽签 id、正式题名、一句话范围与一小段有细节的中文解释、实际查阅的网址数组、确切异名数组和核查依据。作品可附 `media`，与单讲 listen 或 watch 格式相同，省略 refs。按原编号展示，来源紧邻解释，隐藏内部核查字段。专题 sources 要保留核实的原始底本，失效需填 review.sourceChange 并核替代版本。补题保持其他编号。提交后意外中断从 current 恢复。
@@ -34,7 +34,7 @@
 
 只看自媒体用 `draw creator`，可追加一个或多个平台名。写入动作支持 platforms、langs、fields 与 days 的交集。实时读投稿、核内容和时间、随机入选的顺序见[自媒体来源](creators.md)。实时范围不足时保留已核项，按用户意愿用 resume 续抽。普通作品先锁定题目，再找对应发行渠道。用户明确放弃当前批次时记录依据。
 
-只想逛影视时用 `draw screen`，只看电影用 `draw screen 电影`，只要剧情剧集用 `draw screen 剧情剧集 迷你剧与独立单元剧`。同样可通过 `mode` 为 `screen` 的 `forms` 数组限定类型，其他可选项为电视动画、纪录节目、电视及网络节目、录像艺术。多种类型取并集，和 `groups`、`fields` 取交集。优先分散类型与原语，具体作品仍由程序随机抽取。同一剧换季换集不当作十道新题。具体学某部剧可以直接接在旧讲上。影视版本、平台初筛、用户提到的观看进度与旧链接修复见 [选片与核对入口](screen.md)。
+只想逛影视时用 `draw screen`，只看电影用 `draw screen 电影`，只要剧情剧集用 `draw screen 剧情剧集 迷你剧与独立单元剧`。专抽只从标注过版本类型的正式作品中取，数量不够就报告余量。可通过 `mode` 为 `screen` 的 `forms` 数组限定类型，其他可选项为电视动画、纪录节目、电视及网络节目、录像艺术。多种类型取并集，和 `groups`、`fields` 取交集。优先分散类型与原语，具体作品仍由程序随机抽取。同一剧换季换集不当作十道新题。具体学某部剧可以直接接在旧讲上。影视版本、平台初筛、用户提到的观看进度与旧链接修复见 [选片与核对入口](screen.md)。
 
 百科和知识索引仅作定位。sources 须另含实际读过的原件、馆藏、原语报道或研究。同名美术作品在介绍中带上作者、年代或馆藏号。重大事件有多个报道时，review.theme 写同一稳定的时地和问题标识，实质不同的新发展另核。解释段落应具体且彼此不同。
 
