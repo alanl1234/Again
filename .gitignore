@@ -21,6 +21,12 @@
 !/.agents/skills/again/scripts/
 !/.agents/skills/again/catalog/
 !/.agents/skills/again/creators/
+!/.agents/skills/again/subjects/
+/.agents/skills/again/subjects/*
+!/.agents/skills/again/subjects/arts.json
+!/.agents/skills/again/subjects/society.json
+!/.agents/skills/again/subjects/science.json
+!/.agents/skills/again/subjects/applied.json
 
 # Only source files, curated public channels and distributable indexes.
 /.agents/skills/again/agents/*

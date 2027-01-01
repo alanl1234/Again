@@ -2,7 +2,7 @@
 import {editorial,key,localDate,effectiveFeedback} from './draw.mjs';
 
 const modes=new Set(['language','music','taste','knowledge']);
-const modeOf=x=>x?.practice?.mode||({'音乐':'music','视觉艺术':'taste','设计与建筑':'taste','影视与表演':'taste'})[x?.field]||'knowledge';
+const modeOf=x=>x?.practice?.mode||({'语言学习':'language','音乐':'music','视觉艺术':'taste','设计与建筑':'taste','影视与表演':'taste'})[x?.field]||'knowledge';
 const label=t=>typeof t==='string'&&t.trim().length>0&&t.length<=600;
 export function practice(x,input,date,rehearsal=false){
  if(input===null){delete x.practice;return}
@@ -91,5 +91,5 @@ export function guide(s,mode='auto',target,plans=[]){
  const options=editorial(s,explicit?mode:null),item=options[0]?.item;
  if(!item)return {action:'stop',reason:'这个范围暂时没有新对象'};
  const direction=explicit?mode:modeOf(item);
- return {action:'research',mode:direction,item,alternatives:options.slice(1),instruction:'仅供内部策划。查材料，选能在现场看出差异的一件直接讲。只给实讲对象写 ref，候选不计为展示。'}
+ return {action:'research',mode:direction,item,alternatives:options.slice(1),instruction:'仅供内部策划。先交代主线，再用原件解释具体问题。不要把课缩成孤立细节。只给实讲对象写 ref，候选不计为展示。'}
 }

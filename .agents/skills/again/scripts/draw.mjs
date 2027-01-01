@@ -33,7 +33,7 @@ function blocker(word){
  return line=>line.includes(normalized)
 }
 export function coverage(s){
- const rows=s.shown.slice(-60),known=library(),fields=new Set(known.rows.map(r=>r.field));
+ const rows=s.shown.slice(-60),known=subjects(),fields=new Set(known.rows.map(r=>r.field));
  const tally=arr=>Object.fromEntries([...family(arr.filter(Boolean),v=>v)].map(([k,list])=>[k,list.length]));
  const shown=tally(rows.map(x=>x.field));
  const studied=tally(s.sessions.slice(-20).map(x=>x.field||s.shown[x.card-1]?.field||x.reading?.field||'未分类'));
@@ -75,6 +75,54 @@ export function library(onlyNews=false){
  if(onlyNews)newsCache=result;else cache=result;
  return result
 }
+// The unit of selection is an authored subject with a located primary text,
+// work, course or study. A museum identifier or feed item is never such a unit.
+let subjectCache;
+export function subjects(){
+ if(subjectCache)return subjectCache;
+ const rows=[],names=new Set(),anchors=new Set(),scopes=new Set();
+ const filled=s=>typeof s==='string'&&!!key(s);
+ for(const section of ['applied','arts','science','society']){
+  const data=JSON.parse(readFileSync(new URL('../subjects/'+section+'.json',import.meta.url),'utf8'));
+  if(!Array.isArray(data)||!data.length)throw Error('缺少专题目录 '+section);
+  for(const entry of data){
+   if(!Array.isArray(entry)||entry.length!==6)throw Error('专题缺少独立底本 '+section);
+   const [field,topic,detail,terms,base,standing]=entry;
+   if(![field,topic,detail].every(filled)||!Array.isArray(terms)||!terms.length||!terms.every(filled)||
+    !Array.isArray(standing)||standing.length!==3||!standing.every(filled)||!['重要作品','历史进程','思想传统','学科主干'].includes(standing[0])||
+    !Array.isArray(base)||base.length!==3||!base.every(filled)||!safeReference(base[0])||!base[0].startsWith('https://'))
+    throw Error('专题需写明范围、检索词、底本、定位和材料依据 '+topic);
+   const [url,locator,observation]=base,[kind,lineage,significance]=standing;
+   const name=key(topic),anchor=evidenceKey(url)+'|'+key(locator);
+   if(names.has(name)||anchors.has(anchor)||scopes.has(key(detail))||new Set([name,key(detail),key(observation),key(locator),key(significance)]).size!==5)
+    throw Error('重复的专题、材料位置或说明 '+topic);
+   names.add(name);anchors.add(anchor);scopes.add(key(detail));
+   rows.push({id:'subject-'+hash(name),name,field,group:lineage,kind,significance,topic,detail,terms,from:'subjects',section,url,locator,observation})
+  }
+ }
+ rows.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+ return subjectCache={version:hash(JSON.stringify(rows)),rows}
+}
+export const lookup=id=>subjects().rows.find(r=>r.id===id)||library().rows.find(r=>r.id===id);
+function subjectSource(s,filters){
+ const list=subjects(),rows=available(s,filters,list).eligible;
+ return {version:hash(list.version+'|'+rows.map(r=>r.id).join('|')),rows}
+}
+export function pool(s,filters={}){
+ const p=s.shortage?.audit.externalSample?s.shortage:null;
+ if(p){
+  filters=p.audit.filters;
+  s={...s,shown:s.shown.concat(p.drawn.map(r=>({...r,ref:r.id})))}
+ }
+ const {version,rows}=subjectSource(s,filters);
+ const countBy=key=>Object.fromEntries([...family(rows,r=>r[key])].map(([f,a])=>[f,a.length]));
+ const fields=countBy('field');
+ return {version,size:rows.length,total:subjects().rows.length,unit:'有具体底本的独立专题',
+  fields,kinds:countBy('kind'),fullBatches:Math.floor(rows.length/10),
+  depletedFields:[...new Set(subjects().rows.map(r=>r.field))].filter(f=>!fields[f]),
+  ...(p?{missing:p.slots.filter(x=>!x).length-p.drawn.length}:{}),
+  order:rows.map(r=>[r.id,r.topic])}
+}
 // A shared artwork title such as Self-Portrait is not an object's identity.
 function workScope(row){
  if(row.from!=='moma')return '';
@@ -114,7 +162,7 @@ function available(s,filters={},source=library(),withGroups=false){
  const corrections=new Map((s.invalid||[]).filter(x=>x.reason==='date-mismatch'&&x.published).map(x=>[x.ref,x.published]));
  const restrict=new Set(filters.platforms||[]),langs=new Set(filters.langs||[]);
  for(let r of source.rows){
-  if(ids.has(r.id)||links.has(r.url))continue;
+  if(ids.has(r.id)||r.from!=='subjects'&&links.has(r.url))continue;
   if(r.published&&corrections.has(r.id))r={...r,published:corrections.get(r.id)};
   if(r.from==='moma'?artTitles.has(r.name)&&names.has(historyName(r,r.name)):names.has(r.name))continue;
   if(r.creatorId&&(links.has(r.identity)||links.has(r.workId)))continue;
@@ -123,7 +171,7 @@ function available(s,filters={},source=library(),withGroups=false){
   if(fields.size&&!fields.has(r.field)||groups.size&&!groups.has(r.group))continue;
   if(forms.size&&!forms.has(screenForm(r)))continue;
   if(blocked.length){
-   const raw=[r.field,r.group,r.topic,r.detail].join('|').normalize('NFKC');
+   const raw=[r.field,r.group,r.topic,r.detail,...(r.terms||[])].join('|').normalize('NFKC');
    const line=key(raw);
    if(blocked.some(b=>b(line,raw)))continue;
   }
@@ -139,10 +187,11 @@ function available(s,filters={},source=library(),withGroups=false){
 export function stats(s){
  const {version,rows,origins}=library(),{eligible,buckets}=available(s,{},library(),true);
  const fields=Object.fromEntries([...buckets].map(([f,groups])=>[f,{records:[...groups.values()].reduce((n,g)=>n+g.length,0),branches:groups.size}]));
- return {version,origins,total:rows.length,eligible:eligible.length,fields};
+ const {order,...subjects}=pool(s);
+ return {subjects,materials:{version,origins,total:rows.length,eligible:eligible.length,fields}};
 }
 export function groups(s,field){
- const b=available(s,{fields:[field]},library(),true).buckets.get(field);
+ const b=available(s,{fields:[field]},subjects(),true).buckets.get(field);
  return b?Object.fromEntries([...b].map(([k,a])=>[k,a.length])):{}
 }
 function weighted(entries){
@@ -182,7 +231,7 @@ function screenPick(rows,batch,history){
  const groups=family(random([...sources.values()]),r=>screenLang(r)||r.group);
  return random(random([...groups.values()]))
 }
-const rare=r=>r.from==='unesco'||r.group==='独立游戏节'||['民族志与实验影像','书写与文字设计','文学与亚文化','来自各地的声音','历史图像与档案','时装与服饰文化'].includes(r.group);
+const rare=r=>r.from==='subjects'&&['游戏与互动','语言学习','世界文化与手艺','日常与体育'].includes(r.field)||r.from==='unesco'||r.group==='独立游戏节'||['民族志与实验影像','书写与文字设计','文学与亚文化','来自各地的声音','历史图像与档案','时装与服饰文化'].includes(r.group);
 const shuffle=list=>{
  const a=list.slice();
  for(let i=a.length-1;i>0;i--){const j=randomInt(i+1);[a[i],a[j]]=[a[j],a[i]]}
@@ -224,8 +273,9 @@ const sciences=new Set(['科学与数学','生命与自然','工程与技术','�
 const economy=new Set(['政治与制度','经济与商业','社会与人类学']);
 const humanities=new Set(['历史','思想与宗教','文学与戏剧']);
 const industryGroups=new Set(['贸易与产业投资','制造业与工厂','物流与供应链','拉美能源产业','印度能源产业','电子与半导体工业','交通工程与政策']);
-const isIndustry=r=>r.from==='industry'||industryGroups.has(r.group);
+const isIndustry=r=>r.section==='applied'&&['经济与商业','城市与地理','工程与技术'].includes(r.field)||r.from==='industry'||industryGroups.has(r.group);
 function corner(r){
+ if(r.from==='subjects')return r.group;
  if(r.from==='wals')return '语言与书写';
  if(r.from==='unesco'&&/\b(wrestling|games?|sport|archery|race|racing|martial arts|equestrian)\b/i.test(r.topic))return '传统竞技';
  if(r.from==='unesco')return r.group;
@@ -273,17 +323,15 @@ function weightedPick(rows,used,artists){
 }
 // The editor sees independent leads. Only the object actually taught enters memory.
 export function editorial(s,mode){
- const {eligible}=available(s);
+ const {eligible}=available(s,{},subjects());
  const held=new Set([...(s.pending?.drawn||[]),...(s.shortage?.drawn||[])].map(r=>r.id));
  const remaining=eligible.filter(r=>!held.has(r.id)&&(
   mode==='music'?r.field==='音乐':mode==='taste'?['视觉艺术','设计与建筑','影视与表演'].includes(r.field):
-  mode==='knowledge'?!arts.has(r.field):true));
+  mode==='knowledge'?!arts.has(r.field)&&r.field!=='语言学习':true));
  const rows=remaining.filter(permanent);
  const past=s.sessions.slice(-6),fields=new Set(past.map(x=>x.field));
  const unused=new Set([...s.shown.slice(-30),...past].map(c=>c.group));
- const objects=mode==='taste'?prefer(rows,x=>screenForm(x)||['Specific works of visual art','Specific buildings','Painting','Drawing','Print','Photograph','Sculpture','Product Design','Textile','Poster','Graphic Design','Architecture','Architecture Model','Architectural Model','Installation','Collage'].includes(x.group)):
-  mode==='music'?prefer(rows,x=>['Specific musical works','唱片与制作'].includes(x.group)):rows;
- const pool=prefer(objects,x=>!fields.has(x.field)&&!unused.has(x.group));
+ const pool=prefer(rows,x=>!fields.has(x.field)&&!unused.has(x.group));
  const leads=[];
  function add(kind,row){
   if(!row||leads.some(l=>l.item.name===row.name||l.item.id===row.id))return;
@@ -292,27 +340,26 @@ export function editorial(s,mode){
  if(pool.length)add('explore',weightedPick(pool,fields,new Set([...s.shown.slice(-40),...past].map(artist).filter(Boolean))));
  const linked=bridges(s,remaining.filter(permanent));
  if(linked.length)add('connection',random(prefer(linked,r=>r.field!==s.sessions[r.bridge.index]?.field)));
- const day=localDate(),dated=remaining.filter(r=>r.published&&recent(r,day,7)&&library(true).origins[r.from]?.date===day);
- if(dated.length)add('current',chooseNews(dated,fields,new Set(),new Set(),true,s.shown));
  return leads.map(({kind,item:{name,...item}})=>({kind,item}))
 }
 export function findSubjects(term,limit=15){
  const word=key(term);
  if(!word)return [];
  const matches=[];
- for(const row of library().rows){
+ for(const row of [...subjects().rows,...library().rows]){
   let rank=row.name===word?0:row.name.startsWith(word)?1:row.name.includes(word)?2:3;
+  if(row.from==='subjects'&&rank===3&&[row.group,...row.terms].some(t=>key(t).includes(word)))rank=2;
   if(rank===3)continue;
-  matches.push({rank,id:row.id,topic:row.topic,field:row.field,group:row.group,url:row.url,detail:row.detail})
+  matches.push({rank,from:row.from,locator:row.locator,kind:row.kind,significance:row.significance,id:row.id,topic:row.topic,field:row.field,group:row.group,url:row.url,detail:row.detail})
  }
- return matches.sort((a,b)=>a.rank-b.rank||a.topic.length-b.topic.length).slice(0,limit)
+ return matches.sort((a,b)=>a.rank-b.rank||Number(b.from==='subjects')-Number(a.from==='subjects')||a.topic.length-b.topic.length).slice(0,limit)
 }
 export function references(links){
  if(links==null)return [];
  if(!Array.isArray(links))throw Error('关联必须是数组');
  if(!links.length)return [];
  const wanted=new Set(links.map(x=>x.ref));
- const indexed=new Map(library().rows.filter(x=>wanted.has(x.id)).map(x=>[x.id,x]));
+ const indexed=new Map([...subjects().rows,...library().rows].filter(x=>wanted.has(x.id)).map(x=>[x.id,x]));
  return links.map(l=>{
   const r=indexed.get(l.ref);
   if(!r||typeof l.why!=='string'||!l.why.trim()||!safeReference(l.source)||!l.source.startsWith('https://'))throw Error('请提供库内目标 ref、关联依据 why 和核查来源 source');
@@ -331,7 +378,7 @@ function bridges(s,rows,session){
  return links.size?rows.filter(r=>links.has(r.id)).map(r=>({...r,bridge:links.get(r.id)})):[];
 }
 export function trails(s,index){
- const open=new Set(bridges(s,available(s).eligible,index).map(r=>r.id));
+ const open=new Set(bridges(s,available(s,{}, {rows:[...subjects().rows,...library().rows]}).eligible,index).map(r=>r.id));
  const learned=new Map(s.sessions.map((x,i)=>[x.ref,i]).filter(([id])=>id));
  return s.sessions.map((x,i)=>({index:i,topic:x.topic,next:x.next,
    links:(x.connections||[]).map(l=>({...l,unseen:open.has(l.ref),studied:learned.get(l.ref)}))})).filter(x=>index==null||x.index===index)
@@ -340,9 +387,11 @@ export function draw(s,e,date){
  if(s.pending)throw Error('本批尚未展示，请沿用已锁定的对象');
  if(s.shortage&&!(typeof e.abandon==='string'&&e.abandon.trim()))throw Error('还有部分锁定的候选。沿用 resume，明确要求放弃本批时记录 abandon');
  delete s.shortage;
- const day=localDate(date),slots=e.fill?s.current.slice():Array(10).fill(null);
+ const count=e.fill?s.current.length:e.count??10;
+ if(!Number.isInteger(count)||count<1||count>10)throw Error('每批可抽 1 至 10 个对象');
+ const day=localDate(date),slots=e.fill?s.current.slice():Array(count).fill(null);
  const need=slots.filter(x=>!x).length;
- if(!need||slots.length!==10)throw Error('没有待补位的选题');
+ if(!need)throw Error('没有待补位的选题');
  const old=e.fill?s.lastBatch:null;
  const filters={};
  for(const k of ['fields','groups','forms','skip','omit','platforms','langs']){
@@ -354,7 +403,7 @@ export function draw(s,e,date){
  filters.daysExplicit=e.days!=null||old?.filters.daysExplicit===true;
  filters.session=e.session??old?.filters.session??null;
  if(!Number.isInteger(filters.days)||filters.days<1||filters.days>365)throw Error('请输入 1–365 天的范围');
- const requested=e.mode??old?.mode??(filters.platforms.length||filters.langs.length?'creator':filters.forms.length?'screen':filters.fields.length||filters.groups.length?'spread':'mix');
+ const requested=e.mode??old?.mode??(filters.platforms.length||filters.langs.length?'creator':filters.forms.length?'screen':'uniform');
  const mode=requested==='mix'&&filters.daysExplicit?'recent':requested;
  const limited=mode==='recent'||(filters.daysExplicit&&mode!=='creator');
  if(mode==='screen'&&limited)throw Error('影视目录没有可按天筛选的首发日。近期影评可按影视与表演领域查阅');
@@ -362,35 +411,49 @@ export function draw(s,e,date){
  if((filters.platforms.length||filters.langs.length)&&mode!=='creator')throw Error('限定自媒体平台或原语时请使用 creator');
  if(filters.forms.length&&mode!=='screen')throw Error('限定影视类型时请用 screen 模式');
  if(!['mix','recent','uniform','spread','art','industry','science','screen','creator'].includes(mode))throw Error('未知模式');
- const source=library(limited||mode==='creator');
- const pool=mode==='creator'?[]:available(s,filters,source).eligible;
+ const standardPool=mode==='uniform'&&!limited;
+ const source=standardPool?subjectSource(s,filters):
+  limited||mode==='creator'?library(true):mode==='screen'?library():
+  mode==='mix'?{origins:library(true).origins,version:hash(subjects().version+library(true).version),rows:[...subjects().rows,...library(true).rows]}:subjects();
+ const pool=mode==='creator'?[]:standardPool?source.rows:available(s,filters,source).eligible;
  const eligible=limited?pool.filter(x=>recent(x,day,filters.days)):pool;
  const existing=slots.filter(Boolean).map(id=>s.shown[id-1]);
  const used=new Set(existing.map(x=>x.field)),seen=new Set(existing.map(x=>key(x.topic)));
  const outlets=new Set(existing.map(x=>x.outlet).filter(Boolean)),languages=new Set(existing.map(x=>x.lang).filter(Boolean));
  const dated=eligible.filter(x=>x.published),core=eligible.filter(permanent);
- const culture=(limited?dated:core).filter(x=>arts.has(x.field)),works=culture.filter(x=>x.from==='moma'||workGroups.has(x.group)||screenForm(x)),small=core.filter(rare);
- const screens=works.filter(screenForm);
+ const culture=(limited?dated:core).filter(x=>arts.has(x.field)),works=culture.filter(x=>x.kind==='重要作品'||x.from==='moma'||workGroups.has(x.group)||screenForm(x)),small=core.filter(rare);
+ const screens=mode==='mix'?culture.filter(r=>r.field==='影视与表演'):works.filter(r=>r.from!=='moma'&&screenForm(r));
  const threads=bridges(s,eligible,filters.session);
  const ordinary=core.filter(x=>!arts.has(x.field)&&!rare(x));
  const covered=new Set(s.shown.slice(-30).map(x=>x.group));
  const artists=new Set([...s.shown.slice(-40),...existing].map(artist).filter(Boolean));
  const recentSubjects=s.shown.slice(-60);
- const layout=e.layout||(old?.mode===mode&&old.layout)||(mode==='mix'?balancedLayout(s,true):Array(10).fill(({recent:'近期',art:'文艺',screen:'影视作品',creator:'自媒体',uniform:'等概率',spread:'分散',industry:'行业',science:'理工与生活'})[mode]));
+ const layout=e.layout||(old?.mode===mode&&old.layout)||(mode==='mix'?balancedLayout(s,true).slice(0,count):Array(count).fill(({recent:'近期',art:'文艺',screen:'影视作品',creator:'自媒体',uniform:'等概率',spread:'分散',industry:'行业',science:'理工与生活'})[mode]));
+ // External draws use one-based ranks in the frozen eligible order. Never rerank them.
+ const sample=e.sample;
+ if(old?.external&&!sample)throw Error('原批次使用外部随机数，补位也需要新样本');
+ if(standardPool&&core.length<need)throw Error('专题余量不足，符合条件的只有 '+core.length+' 项，所需 '+need+' 项。不会改抽素材。');
+ if(sample!=null){
+  if(!standardPool||!Array.isArray(layout)||layout.some(x=>x!=='等概率')||sample.version!==source.version||sample.size!==core.length||
+   !Array.isArray(sample.ranks)||sample.ranks.length!==need||new Set(sample.ranks).size!==need||
+   sample.ranks.some(n=>!Number.isInteger(n)||n<1||n>core.length)||!safeReference(sample.source))throw Error('外部抽样的版本、范围、来源或不重复序号无效');
+ }
  const drawn=[],notices=[],liveSlots=[];
  if(mode==='mix'||limited){
   const snapshots=source.origins;
   if(['periodicals','voices'].some(k=>snapshots[k]?.date!==day))notices.push('近期索引未在今天更新，按原始日期筛选，非实时报道');
  }
  const order=['本周','本月','近期','延伸','行业','专论','自媒体','小众','政经社会','文史哲','理工与生活','作品','影视作品','文艺','通识','等概率','分散','盲区'];
- if(!Array.isArray(layout)||layout.length!==10||layout.some(x=>!order.includes(x)))throw Error('无效的抽取结构');
+ if(!Array.isArray(layout)||layout.length!==count||layout.some(x=>!order.includes(x)))throw Error('无效的抽取结构');
  if(mode==='creator'&&layout.some(x=>x!=='自媒体'))throw Error('限定自媒体不能混入其他对象');
  const holes=slots.map((id,i)=>i).filter(i=>!slots[i]).sort((a,b)=>order.indexOf(layout[a])-order.indexOf(layout[b]));
  const themes=new Set(existing.map(x=>key(x.theme)).filter(Boolean));
  const open=r=>!seen.has(r.name)&&(!r.theme||!themes.has(key(r.theme)));
  for(const i of holes){
   let lane=layout[i],r,angle;
-  if(lane==='自媒体'){
+  if(sample){
+   r=core[sample.ranks[drawn.length]-1]
+  }else if(lane==='自媒体'){
    if(!['creator','mix'].includes(mode))throw Error('此模式不含自媒体');
    liveSlots.push(i+1);continue;
   }else if(lane==='本周'||lane==='本月'||lane==='近期'){
@@ -408,19 +471,19 @@ export function draw(s,e,date){
    else lane='探索';
   }
   if(!r){
-   let pool=lane==='通识'?ordinary:lane==='作品'?works:lane==='文艺'?culture:lane==='小众'?small:lane==='探索'?core:lane==='近期'?[]:eligible;
+   let pool=lane==='分散'?core:lane==='通识'?ordinary:lane==='作品'?works:lane==='文艺'?culture:lane==='小众'?small:lane==='探索'?core:lane==='近期'?[]:eligible;
    const focus=lane==='影视作品'||(lane==='作品'&&mode==='mix'&&
     ![...recentSubjects.slice(-30),...drawn,...existing].some(screenForm)&&screens.some(open));
    if(focus)pool=screens;
    else if(lane==='作品'&&mode==='mix'&&[...recentSubjects.slice(-20),...drawn].some(screenForm))pool=prefer(pool,x=>!screenForm(x)&&open(x));
-   if(lane==='政经社会')pool=core.filter(x=>economy.has(x.field)&&x.from!=='industry'&&x.from!=='wals');
+   if(lane==='政经社会')pool=core.filter(x=>economy.has(x.field));
    if(lane==='文史哲')pool=core.filter(x=>humanities.has(x.field));
-   if(lane==='专论')pool=core.filter(x=>x.from==='research'&&x.group!=='独立游戏节'||x.from==='wals');
-   if(lane==='行业')pool=mode==='mix'?core.filter(x=>x.from==='industry'):eligible.filter(isIndustry);
+   if(lane==='专论')pool=core.filter(x=>x.kind==='思想传统'||x.field==='语言学习');
+   if(lane==='行业')pool=(mode==='mix'?core:eligible).filter(isIndustry);
    if(lane==='理工与生活'){
-    pool=(limited?dated:core).filter(x=>sciences.has(x.field));
-    if(mode==='mix'&&!recentSubjects.slice(-30).some(x=>x.from==='everyday'))pool=prefer(pool,x=>x.from==='everyday'&&open(x));
-    else if(mode==='mix')pool=prefer(pool,x=>x.from!=='everyday'&&open(x))
+    pool=(limited?dated:core).filter(x=>sciences.has(x.field)||x.field==='日常与体育');
+    if(mode==='mix'&&!recentSubjects.slice(-30).some(x=>x.field==='日常与体育'))pool=prefer(pool,x=>x.field==='日常与体育'&&open(x));
+    else if(mode==='mix')pool=prefer(pool,x=>x.field!=='日常与体育'&&open(x))
    }
    if(lane==='盲区'){
     // Balance exposure. Interest, clicks and popularity do not contribute.
@@ -449,7 +512,7 @@ export function draw(s,e,date){
    if(!a.length)throw Error((limited?'近 '+filters.days+' 天符合条件的未见题只有 '+drawn.length+' 个，仍需 '+(need-drawn.length)+' 个。':'')+'所选范围余量不足，不会临时拼题');
    if(lane==='小众'||lane==='探索')a=prefer(a,x=>!covered.has(x.group));
    if(lane==='通识'||lane==='探索')a=prefer(a,x=>!used.has(x.field));
-   r=focus?screenPick(a,[...existing,...drawn],recentSubjects):mode==='uniform'?random(a):weightedPick(a,used,artists)
+   r=focus&&mode==='screen'?screenPick(a,[...existing,...drawn],recentSubjects):mode==='uniform'?random(a):weightedPick(a,used,artists)
   }
   if(artist(r))artists.add(artist(r));
   if(r.theme)themes.add(key(r.theme));
@@ -459,7 +522,9 @@ export function draw(s,e,date){
   drawn.push({number:i+1,lane,...item,...(angle?{angle}:{})});
  }
  drawn.sort((a,b)=>a.number-b.number);
- const audit={version:source.version,date,day,mode,eligible:eligible.length,filters,layout,notices,review:true,
+ const audit={version:source.version,date,day,mode,eligible:mode==='uniform'&&!limited?core.length:eligible.length,filters,layout,notices,review:true,
+  ...(sample?{externalSample:{version:sample.version,size:sample.size,source:sample.source,ranks:sample.ranks,
+   ...(sample.requests?{requests:sample.requests}:{})}}:{}),
   items:drawn.map(x=>[x.number,x.id,x.lane])};
  if(e.usedChannels)audit.usedChannels=e.usedChannels;
  (s.draws??=[]).push(structuredClone(audit));s.pending={slots,drawn,audit};
@@ -627,6 +692,11 @@ export function finalize(s,cards,date){
   if(!c||c.ref!==r.id||![c.title,c.why].every(x=>typeof x==='string'&&x.trim())||
    (c.aliases!=null&&(!Array.isArray(c.aliases)||c.aliases.some(x=>typeof x!=='string'||!key(x))))||
    !Array.isArray(c.sources)||!c.sources.length||!c.sources.every(safeReference))throw Error('编号、对象或资料不符，请检查分享短链与参数：'+r.number);
+  if(r.from==='subjects'){
+   if(c.title.trim()!==r.topic)throw Error('直接使用原专题名称，材料细节放入讲解 '+r.number);
+   if(!c.sources.includes(r.url)&&!c.review?.sourceChange?.trim())throw Error('复核专题底本，若版本失效须记录替换理由 '+r.number);
+   if(key(c.why)===key(r.detail)||key(c.why)===key(r.significance))throw Error('结合具体材料说明本讲内容，勿复述目录 '+r.number)
+  }
   const labels=[r.topic,c.title,...(c.aliases||[])].map(key).filter(Boolean).map(name=>historyName(r,name));
   if(p.audit.review){
    const review=c.review;
@@ -676,14 +746,15 @@ export function finalize(s,cards,date){
   const id=s.shown.length+1;
   s.shown.push({id,ref:r.id,date,topic:r.topic,field:r.field,group:r.group,url:r.url,title:c.title,why:c.why,
    from:r.from,lane:r.lane,angle:r.angle,detail:r.detail,published:r.published&&c.review?.published||r.published,outlet:r.outlet,lang:r.lang,edition:r.edition,bridge:r.bridge,review:c.review,
+   ...(r.from==='subjects'?{kind:r.kind,section:r.section,terms:r.terms,significance:r.significance,locator:r.locator,observation:r.observation}:{}),
    ...(r.from==='moma'?{workScope:workScope(r)}:{}),...(!r.creatorId&&c.review?.theme?{theme:c.review.theme}:{}),
    ...(r.creatorId?{creatorId:r.creatorId,platform:r.platform,creator:r.creator,account:r.account,author:r.author,theme:r.theme,
     identity:r.identity,workId:r.workId,form:r.form,discovery:r.discovery,channel:r.channel,evidence:r.evidence}:{}),
    ...(media?{media}:{}),...(workKeys.length?{workKeys}:{}),
-   aliases:c.aliases||[],sources:[...new Set([r.url,...c.sources])]});
+   aliases:c.aliases||[],sources:[...new Set([r.from==='subjects'?null:r.url,...c.sources].filter(Boolean))]});
   p.slots[r.number-1]=id
  }
- s.current=p.slots;s.lastBatch={mode:p.audit.mode,filters:p.audit.filters,layout:p.audit.layout};delete s.pending;
+ s.current=p.slots;s.lastBatch={mode:p.audit.mode,external:!!p.audit.externalSample,filters:p.audit.filters,layout:p.audit.layout};delete s.pending;
 }
 export function disqualify(s,e,date){
  const p=s.pending;
@@ -704,13 +775,18 @@ export function disqualify(s,e,date){
   if(!pause)count[x.number]=(count[x.number]||0)+1
  }
  (s.invalid??=[]).push(x.creatorId?{ref:x.id,date,reason:e.reason,creator:true}:
-  {ref:x.id,topic:x.topic,url:x.url,date,reason:e.reason,detail:e.detail,from:x.from,workScope:workScope(x),version:library(true).version,
+  {ref:x.id,topic:x.topic,url:x.url,date,reason:e.reason,detail:e.detail,from:x.from,workScope:workScope(x),version:x.from==='subjects'?subjects().version:library(true).version,
    ...(e.reason==='date-mismatch'?{published:e.published}:{}),
    ...(e.reason==='thin'?{kind:e.kind,source:e.source,number:x.number}:{})});
  if(e.reason==='excluded')p.audit.filters.omit=[...(p.audit.filters.omit||[]),x.id];
  p.drawn.splice(idx,1);
+ p.audit.items=p.drawn.map(r=>[r.number,r.id,r.lane]);
  if(pause){
   p.audit.notices.push('同一位置连续三题都缺少实质材料，保留其他题，等待调整范围');
+  s.shortage=p;delete s.pending;return
+ }
+ if(p.audit.externalSample){
+  p.audit.notices.push('原批次来自外部抽样。用 pool 取得剩余范围，以新外部序号补原位置。');
   s.shortage=p;delete s.pending;return
  }
  retry(s,{},date)
@@ -718,10 +794,11 @@ export function disqualify(s,e,date){
 export function retry(s,e,date){
  const p=s.pending||s.shortage;
  if(!p||!p.slots.includes(null))throw Error('没有待补的抽签');
+ if(p.audit.externalSample&&!e.sample)throw Error('补位需要新的外部抽样');
  if(s.shortage){
   p.audit.filters={...p.audit.filters,fields:e.fields??p.audit.filters.fields,groups:e.groups??p.audit.filters.groups,forms:e.forms??p.audit.filters.forms,platforms:e.platforms??p.audit.filters.platforms,langs:e.langs??p.audit.filters.langs,days:e.days??p.audit.filters.days,daysExplicit:e.days!=null||p.audit.filters.daysExplicit===true};
   if(p.audit.mode==='mix'&&p.audit.filters.daysExplicit){
-   p.audit.mode='recent';p.audit.layout=Array(10).fill('近期')
+   p.audit.mode='recent';p.audit.layout=Array(p.slots.length).fill('近期')
   }
  }
  const expired=new Set(outsideWindow(p,date));
@@ -734,13 +811,14 @@ export function retry(s,e,date){
  for(const r of p.drawn)copy.current[r.number-1]=copy.shown.push({...r,ref:r.id});
  const filters={...p.audit.filters};
  if(!filters.daysExplicit&&!['recent','creator'].includes(p.audit.mode))delete filters.days;
- try{draw(copy,{...filters,mode:p.audit.mode,layout:p.audit.layout,fill:true,usedChannels:s.shortage?[]:p.audit.usedChannels},date)}
+ try{draw(copy,{...filters,sample:e.sample,mode:p.audit.mode,layout:p.audit.layout,fill:true,usedChannels:s.shortage?[]:p.audit.usedChannels},date)}
  catch(err){
   if(!/余量不足|没有足够/.test(err.message))throw err;
   s.shortage=p;delete s.pending;return
  }
  if(copy.shortage){s.shortage=p;delete s.pending;return}
  if(copy.pending.live){p.live=copy.pending.live;p.audit.channels=copy.pending.audit.channels}
+ if(copy.pending.audit.externalSample)(p.audit.replacements??=[]).push({sample:copy.pending.audit.externalSample,items:copy.pending.audit.items});
  s.draws.push(...copy.draws);p.audit.notices=[...new Set([...(p.audit.notices||[]),...(copy.pending.audit.notices||[])])];p.drawn.push(...copy.pending.drawn);p.drawn.sort((a,b)=>a.number-b.number);
  p.audit.items=p.drawn.map(x=>[x.number,x.id,x.lane]);s.pending=p;delete s.shortage
 }

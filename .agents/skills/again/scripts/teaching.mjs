@@ -18,8 +18,11 @@ function method(field,mode){
  const [, ,explain,test]=found||[null,null,'从可查的具体材料追到起作用的中间环节。','对照另一份独立材料，检验结论会在哪里失效。'];
  return {explain,test}
 }
-export function assignment({field,mode,question,topic,anchor,detail,sources,url,needsReview,published}){
- return {question:question||topic,startingPoint:anchor||detail,field,material:sources||[url].filter(Boolean),
+export function assignment({field,group,kind,significance,locator,observation,mode,question,topic,anchor,detail,sources,url,needsReview,published}){
+ return {question:question||topic,startingPoint:anchor||detail,field,
+  ...(significance?{subject:{topic,kind,lineage:group,significance,scope:detail,locator,observation},
+   scopeCheck:'交代专题在这条脉络里的来由及地位。底本中的局部承担举证作用，讲完必须回到完整专题，解释跨作品、时代或条件仍成立的部分。'}:{}),
+  material:sources||[url].filter(Boolean),
   ...method(field,mode),...(needsReview||published?{dateCheck:'重新核实首发、实际发生时间、目前进展和更正。'}:{}),
   delivery:'自己补足读懂这件事所需的背景。把解释、验证和有边界的答案放在同一条回复里。关键依据跟着具体说法出现。不要把结论留到下一轮。'}
 }

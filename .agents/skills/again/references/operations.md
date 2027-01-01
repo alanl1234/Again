@@ -17,13 +17,18 @@
 
 ## 抽签与展示
 
+普通随机从 [专题库](catalog.md) 抽。先看 brief，已有 pending 继续原批次。否则用 `physical`，默认十项，读者指定三个就用 `physical 3`。可追加一个 JSON 对象限制 fields、groups、skip、omit。MCP 在 again_run 用 physical，args 中的数量是字符串。联网只向 RANDOM.ORG 发送数量和范围。程序固定有序池，按返回顺序保留首个序号，重复时只追加缺额，登记来源、版本、序号和本轮对应对象。服务不可用时不偷换抽取方式。来源说明见 [RANDOM.ORG](https://www.random.org/integers/)，未独立验证熵源。
+
+其他物理随机源可手工导入。用 `pool`（可同样追加 JSON 过滤对象）取 version、size、order，取得 1 到 size 的不重复序号，在 write 的 draw 事件中填 mode 为 uniform、count、同一过滤范围及 sample（version、size、ranks、实际请求 source）。不能手选序号。材料只服务于已定专题。
+
+
 选中的讲稿在 focus.question 保留备课返回的 subject.question。若表述经过改写，用 focus.originalQuestion 保留原问题，正文写法自由。正式论证须回到先前核验的具体材料。换用新版本、纠错或找到更直接的一手证据时，focus.sourceChange 说明原材料的局限和新证据的出处，同时在正文里解释改动。选题、库内带学及系列不能仅凭摘要登记完成。旧稿照常可读。
 
-1. 进入会用到订阅的随机学习会话先执行一次 `start`。只抽自媒体、影视或长期题不更新无关订阅。它按本地日期独立验收固定源，库已是当天则不联网。不得按用户口味更换数据源。只想离线时用 `freshness`。用 `stats` 查范围，`groups "音乐"` 查具体分支。已有 pending 先恢复，`current` 读取已展示编号，`audit` 查看批次与作废记录。
-2. 一般用 `draw`。全库逐条同概率用 `draw uniform`，分领域用 `draw spread`，长期文艺题用 `draw art`，产业和技术用 `draw industry`，理工与生活科学用 `draw science`，近 30 天用 `draw recent`。其他时间范围用 `mode: "recent"` 和整数 `days`（1 至 365，含本地今天）。限定领域或分支用 `fields`、`groups` 数组，临时避开用 `skip` 关键词数组。现有材料不足按实说明，严格范围未经同意不能放宽。处理 `audit.notices` 的日期警示，不宣称实时。明确指定 days 后只保留该时段内的订阅，可与领域、行业、科学或文艺模式同时使用。影视作品缺少准确发行日，不按订阅日期筛影片。指定 creator 时 days 按投稿发表日和内容适用期筛选。
-3. 若有 pending.live，先按[实时审核](creators.md)处理本轮渠道，完成前不提交 offer。其余位置的 `drawn` 固定对象和原编号。核对原名、译名、不同版本、相同事件和历史别名。逐题打开有效资料，不能照抄索引标题。近期文章另查事件发生时间、后续和更正。抽到流派或作者时，选有出处的代表作品进入，保留原对象。冷门不构成换题理由。
-4. 用 `invalid` 原位补抽必须给 `ref`（抽签 id）、`reason` 与具体的 `detail`。实质重复、索引错误、用户排除、多源无法核实分别用 duplicate / bad-data / excluded / unverifiable。页面不能访问先找同一对象的其他出处。另有内容初筛，见下文。返回 shortage 保留合格项，用户同意后给 `resume`、`consent` 与新 `fields`、`groups` 或 `days`。要求整批换新才重新抽。
-5. 用 `offer` 提交 `cards`，只含新抽的位置。每项有 `number, ref, title, why, sources, aliases, review`，依次为原编号、抽签 id、具体的一句话、一小段有细节的中文解释、实际查阅的网址数组、确切异名数组和核查依据。作品可附 `media`，与单讲 listen 或 watch 格式相同，省略 refs。按原编号展示，来源紧邻解释，隐藏内部核查字段。整轮十题，补题保持其他编号。提交后意外中断从 current 恢复。
+1. 进入会用到订阅的随机学习会话先执行一次 `start`。只抽自媒体、影视或长期题不更新无关订阅。它按本地日期独立验收固定源，库已是当天则不联网。不得按用户口味更换数据源。只想离线时用 `freshness`。用 `pool` 查剩余专题，`stats` 分列专题与素材，`groups "音乐"` 查具体分支。已有 pending 先恢复，`current` 读取已展示编号，`audit` 查看批次与作废记录。
+2. 指定综合模式用 `draw mix`。明确只用本地系统随机源时，同概率抽专题用 `draw uniform`，分领域用 `draw spread`，长期文艺题用 `draw art`，产业和技术用 `draw industry`，理工与生活科学用 `draw science`，近 30 天用 `draw recent`。其他时间范围用 `mode: "recent"` 和整数 `days`（1 至 365，含本地今天）。限定领域或分支用 `fields`、`groups` 数组，临时避开用 `skip` 关键词数组。现有材料不足按实说明，严格范围未经同意不能放宽。处理 `audit.notices` 的日期警示，不宣称实时。明确指定 days 后只保留该时段内的订阅，可与领域、行业、科学或文艺模式同时使用。影视作品缺少准确发行日，不按订阅日期筛影片。指定 creator 时 days 按投稿发表日和内容适用期筛选。
+3. 若有 pending.live，先按[实时审核](creators.md)处理本轮渠道，完成前不提交 offer。其余位置的 `drawn` 固定对象和原编号。核对原名、译名、不同版本、相同事件和历史别名。逐题打开有效资料，专题保留正式题名，按底本查实再说明。材料索引的标题不能直接拿来冒充专题。近期文章另查事件发生时间、后续和更正。抽到流派或作者时，选有出处的代表作品进入，保留原对象。冷门不构成换题理由。
+4. 用 `invalid` 原位补抽必须给 `ref`（抽签 id）、`reason` 与具体的 `detail`。实质重复、索引错误、用户排除、多源无法核实分别用 duplicate / bad-data / excluded / unverifiable。页面不能访问先找同一对象的其他出处。物理抽签作废后进入 shortage，直接用 `physical` 以新外部序号补空位，或用 pool 取剩余版本与 missing，凭新 sample 提交 resume。不得自动转用本地随机。另有内容初筛，见下文。返回 shortage 保留合格项，用户同意后给 `resume`、`consent` 与新 `fields`、`groups` 或 `days`。要求整批换新才重新抽。
+5. 用 `offer` 提交 `cards`，只含新抽的位置。每项有 `number, ref, title, why, sources, aliases, review`，依次为原编号、抽签 id、正式题名、一句话范围与一小段有细节的中文解释、实际查阅的网址数组、确切异名数组和核查依据。作品可附 `media`，与单讲 listen 或 watch 格式相同，省略 refs。按原编号展示，来源紧邻解释，隐藏内部核查字段。专题 sources 要保留核实的原始底本，失效需填 review.sourceChange 并核替代版本。补题保持其他编号。提交后意外中断从 current 恢复。
 
 ## 选题的最低要求
 
@@ -41,7 +46,7 @@
 
 ## 自然反馈、留存和选择
 
-- `feedback` 记录 `meaning`、涉及的 `numbers` 数组、`scope`（默认本次）。需要换掉的位置列入 `replace`，与 `draw` 动作组成数组，后者带 `fill: true`。同一次补位沿用原范围和结构。用户明确长期排除或解除时才写 `ban` 或 `allow` 原名和别名数组。要换角度时重写介绍，不吞掉用户想学的题。
+- `feedback` 记录 `meaning`、涉及的 `numbers` 数组、`scope`（默认本次）。需要换掉的位置列入 `replace`，先提交该反馈，物理抽签用 `physical fill`，本地抽签可在同一数组中追加带 `fill: true` 的 `draw`。同一次补位沿用原范围和结构。用户明确长期排除或解除时才写 `ban` 或 `allow` 原名和别名数组。要换角度时重写介绍，不吞掉用户想学的题。
 - 认为太泛、像广告、都来自相同地域、已听过、今天不想碰，分别按用户实际指向处理。表示不满意就自然调整，无需特定词。既选了又评价时，先记偏好和选择，直接讲选中的题，不让用户等一轮无关的新题。
 - `save`、`unsave`、`select` 接受当前 `number` 或历史整数 `id`。用 `saved` 查看以后看。选中后正式讲过才移出以后看。单纯没选不等于反感。
 - 用户明确表示长期要求时，写 `scope: "长期"`、事项 `subject` 和忠实概括的 `evidence`，用同一个 subject 更新，更改前先查 `preferences`。撤回该事项加 `withdraw: true`。明确排除和恢复词只在长期范围使用。禁止从一次拒绝或相似人群推断其余偏好。
